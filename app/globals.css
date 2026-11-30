@@ -1,0 +1,5 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+html,body{background:#F6F8FA;color:#17202C}
+body{font-family:Inter,Geist,ui-sans-serif,system-ui,"Segoe UI","Nirmala UI",sans-serif;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid #315E91;outline-offset:2px}
+.paper{font-family:"Nirmala UI","Noto Sans","Segoe UI",serif}

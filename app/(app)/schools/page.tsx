@@ -1,0 +1,33 @@
+"use client";
+import { useEffect, useRef, useState } from "react"; import { Pencil, Plus, School as SchoolIcon, Trash2, Upload } from "lucide-react";
+import { api } from "@/lib/client"; import { BOARDS } from "@/lib/constants"; import type { SchoolT } from "@/types";
+import { Button, Card, Confirm, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, useToast } from "@/components/ui"; import { useShell } from "@/components/AppShell";
+const blank = { name: "", address: "", teacherName: "", academicYear: "2026–27", board: BOARDS[0], medium: "English", standard: "", subject: "", paperFormat: { layout: "standard" as const, instructions: [] as string[], answerSpace: false } };
+export default function Schools() {
+  const toast = useToast(); const shell = useShell(); const [list, setList] = useState<SchoolT[] | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<SchoolT | null>(null); const [busy, setBusy] = useState(false); const file = useRef<HTMLInputElement>(null); const [logo, setLogo] = useState<File | null>(null);
+  const load = () => api("/api/schools").then(d => { setList(d.schools); shell.reload(); }); useEffect(() => { load(); }, []);
+  const save = async () => { setBusy(true); try { const { _id, logoUrl, ...body } = edit; const r = _id ? await api(`/api/schools/${_id}`, { method: "PATCH", body }) : await api("/api/schools", { body }); if (logo) { const fd = new FormData(); fd.append("file", logo); await api(`/api/schools/${r.school._id}/logo`, { body: fd }); } toast("School saved"); setEdit(null); setLogo(null); load(); } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); } };
+  const set = (k: string, v: any) => setEdit({ ...edit, [k]: v });
+  return (<>
+    <PageHeader title="School profiles" sub="Each profile carries its header details and reusable paper format." actions={<Button variant="primary" onClick={() => setEdit({ ...blank })}><Plus className="h-4 w-4" />New school</Button>} />
+    {!list ? <Skeleton className="h-40" /> : !list.length ? <Card><Empty icon={<SchoolIcon className="h-8 w-8" />} title="No school profiles" text="Add a school to start creating papers." action={<Button variant="primary" onClick={() => setEdit({ ...blank })}>Add school</Button>} /></Card> :
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{list.map(s => <Card key={s._id} className="p-4"><div className="flex items-start gap-3">{s.logoUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s.logoUrl} alt="" className="h-12 w-12 rounded border border-line object-contain" /> : <div className="flex h-12 w-12 items-center justify-center rounded border border-line bg-canvas"><SchoolIcon className="h-5 w-5 text-muted" /></div>}
+        <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold text-navy">{s.name}</div><div className="text-xs text-muted">{s.board} · {s.medium} medium</div><div className="mt-1 truncate text-xs text-slate2">{s.address}</div></div></div>
+        <div className="mt-3 flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={() => setEdit({ ...blank, ...s, paperFormat: { ...blank.paperFormat, ...s.paperFormat } })}><Pencil className="h-3.5 w-3.5" />Edit</Button><Button size="sm" variant="ghost" onClick={() => setDel(s)}><Trash2 className="h-3.5 w-3.5" />Delete</Button></div></Card>)}</div>}
+    <Modal open={!!edit} onClose={() => { setEdit(null); setLogo(null); }} wide title={edit?._id ? "Edit school" : "New school"} footer={<><Button onClick={() => { setEdit(null); setLogo(null); }}>Cancel</Button><Button variant="primary" loading={busy} onClick={save} disabled={!edit?.name || edit.name.length < 2}>Save school</Button></>}>
+      {edit && <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="School name" className="sm:col-span-2"><Input value={edit.name} onChange={e => set("name", e.target.value)} /></Field>
+        <Field label="Address" className="sm:col-span-2"><Input value={edit.address ?? ""} onChange={e => set("address", e.target.value)} /></Field>
+        <Field label="Teacher name"><Input value={edit.teacherName ?? ""} onChange={e => set("teacherName", e.target.value)} /></Field><Field label="Academic year"><Input value={edit.academicYear ?? ""} onChange={e => set("academicYear", e.target.value)} /></Field>
+        <Field label="Education board"><Select value={edit.board} onChange={e => set("board", e.target.value)}>{BOARDS.map(b => <option key={b}>{b}</option>)}</Select></Field>
+        <Field label="Medium"><Select value={edit.medium} onChange={e => set("medium", e.target.value)}>{["English", "Marathi", "Hindi", "Semi-English"].map(b => <option key={b}>{b}</option>)}</Select></Field>
+        <Field label="Standard (default)"><Input value={edit.standard ?? ""} onChange={e => set("standard", e.target.value)} placeholder="e.g. 10" /></Field><Field label="Subject (default)"><Input value={edit.subject ?? ""} onChange={e => set("subject", e.target.value)} /></Field>
+        <Field label="Preferred paper format"><Select value={edit.paperFormat.layout} onChange={e => set("paperFormat", { ...edit.paperFormat, layout: e.target.value })}><option value="standard">Standard</option><option value="compact">Compact</option></Select></Field>
+        <label className="flex items-end gap-2 pb-2 text-sm text-slate2"><input type="checkbox" checked={edit.paperFormat.answerSpace} onChange={e => set("paperFormat", { ...edit.paperFormat, answerSpace: e.target.checked })} />Include answer space</label>
+        <Field label="Default general instructions (one per line)" className="sm:col-span-2"><Textarea value={edit.paperFormat.instructions.join("\n")} onChange={e => set("paperFormat", { ...edit.paperFormat, instructions: e.target.value.split("\n") })} /></Field>
+        <div className="sm:col-span-2"><span className="mb-1 block text-xs font-medium text-slate2">School logo (PNG or JPG, max 2 MB)</span><input ref={file} type="file" accept="image/png,image/jpeg" hidden onChange={e => setLogo(e.target.files?.[0] ?? null)} /><Button onClick={() => file.current?.click()}><Upload className="h-4 w-4" />{logo ? logo.name : edit.logoUrl ? "Replace logo" : "Upload logo"}</Button></div>
+      </div>}
+    </Modal>
+    <Confirm open={!!del} danger title="Delete school" text={`Delete “${del?.name}”? Schools with examinations cannot be deleted.`} confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={async () => { try { await api(`/api/schools/${del!._id}`, { method: "DELETE" }); toast("School deleted"); load(); } catch (e) { toast((e as Error).message, "error"); } }} />
+  </>);
+}

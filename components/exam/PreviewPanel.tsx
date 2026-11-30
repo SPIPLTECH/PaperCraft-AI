@@ -1,0 +1,39 @@
+"use client";
+import { useMemo, useState } from "react"; import { Download, FileText } from "lucide-react";
+import { buildPaper, type DocKind, type PDoc } from "@/lib/paper"; import { cx } from "@/lib/client"; import { Button, Empty } from "@/components/ui"; import type { WS } from "./ctx";
+
+function PaperView({ d }: { d: PDoc }) {
+  const h = d.header;
+  return (
+    <div className={cx("paper mx-auto w-full max-w-[794px] bg-white text-black shadow-[0_1px_8px_rgba(23,43,77,.15)]", d.compact ? "p-6 text-[12px]" : "p-8 text-[13px]")} style={{ lineHeight: 1.45 }}>
+      <div className="relative text-center">{h.logoUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={h.logoUrl} alt="" className="absolute left-0 top-0 h-14 w-14 object-contain" />}{h.set && <div className="absolute right-0 top-0 font-bold">{h.set}</div>}
+        <div className="text-[17px] font-bold">{h.school || "School name"}</div>{h.address && <div className="text-[11px]">{h.address}</div>}<div className="mt-1 font-bold">{h.examLine}</div><div className="font-bold">{h.stdLine}</div></div>
+      <div className="mt-2 flex justify-between"><span>{h.time}</span><span>{h.max}</span></div><div className="flex justify-between border-b border-black pb-1"><span>{h.date}</span><span>{h.roll}</span></div>
+      {d.docTitle && <div className="my-2 text-center text-[15px] font-bold">{d.docTitle}{h.set ? ` – ${h.set}` : ""}</div>}
+      {d.kind === "paper" && d.instructions.length > 0 && <div className="mb-2 mt-2 border-b border-neutral-400 pb-2"><div className="font-bold">{d.ui.instr}:</div><ol className="list-decimal pl-5 text-[12px]">{d.instructions.map((t, i) => <li key={i}>{t}</li>)}</ol></div>}
+      {d.sections.map(s => <div key={s.no} className="mt-3"><div className="flex justify-between font-bold"><span>Q.{s.no}&nbsp;&nbsp;{s.heading}</span><span>[{s.marksTotal}]</span></div>{s.note && <div className="pl-8 text-[11px] text-neutral-600">{s.note}</div>}
+        {s.items.map(it => <div key={it.id}>{it.orBefore && <div className="my-1 text-center font-bold">{d.ui.or}</div>}
+          <div className="mt-1.5 flex gap-2 pl-3"><span className="w-5 shrink-0">{it.no}.</span><div className="min-w-0 flex-1"><div className={d.kind === "paper" ? "" : "text-[12px] text-neutral-600"}>{it.text}</div>
+            {it.options && <div className={cx("mt-0.5", it.options.every(o => o.length < 24) ? "flex flex-wrap gap-x-6" : "space-y-0.5 pl-3")}>{it.options.map((o, i) => <div key={i}>{String.fromCharCode(97 + i)}) {o}</div>)}</div>}
+            {it.pairs && <div className="mt-0.5 grid grid-cols-2 gap-x-6 pl-3">{Array.from({ length: Math.max(it.pairs.a.length, it.pairs.b.length) }).map((_, i) => <div key={i} className="contents"><div>{it.pairs!.a[i] ? `${i + 1}) ${it.pairs!.a[i]}` : ""}</div><div>{it.pairs!.b[i] ? `${String.fromCharCode(97 + i)}) ${it.pairs!.b[i]}` : ""}</div></div>)}</div>}
+            {d.kind !== "paper" && <div className="mt-0.5 font-bold">{it.answer}{it.altAnswers?.length ? <span className="font-normal text-neutral-600"> / {it.altAnswers.join(" / ")}</span> : null}</div>}
+            {d.kind === "scheme" && it.steps && it.steps.length > 0 && <div className="mt-0.5 pl-3 text-[12px]">{it.steps.map((st, i) => <div key={i} className="flex justify-between"><span>• {st.step}</span><span>{st.marks}</span></div>)}<div className="text-right font-bold">{d.ui.total}: {it.marks}</div></div>}
+            {it.space && <div className="mt-1">{Array.from({ length: Math.min(6, Math.max(2, Math.round(it.marks * 1.5))) }).map((_, i) => <div key={i} className="h-5 border-b border-dotted border-neutral-400" />)}</div>}</div>
+            {it.showMarks && d.kind === "paper" && <span className="shrink-0">({it.marks})</span>}</div></div>)}</div>)}
+    </div>);
+}
+
+export default function PreviewPanel({ ws, initialDoc }: { ws: WS; initialDoc: DocKind }) {
+  const { exam: e } = ws; const [doc, setDoc] = useState<DocKind>(initialDoc); const [set, setSet] = useState(e.sets[0]); const cur = e.sets.includes(set) ? set : e.sets[0];
+  const d = useMemo(() => buildPaper(e, ws.school, ws.questions, cur, doc), [e, ws.school, ws.questions, cur, doc]);
+  const url = (format: string) => `/api/exports/${e._id}?doc=${doc}&format=${format}&set=${cur}`;
+  const tabs: [DocKind, string][] = [["paper", "Question paper"], ["key", "Answer key"], ["scheme", "Marking scheme"]];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex gap-1 rounded-md bg-canvas p-1 text-xs">{tabs.map(([v, l]) => <button key={v} onClick={() => setDoc(v)} className={cx("rounded px-3 py-1.5", doc === v ? "bg-white font-medium text-navy shadow-card" : "text-slate2")}>{l}</button>)}</div>
+        <div className="flex items-center gap-2">{e.sets.length > 1 && <select aria-label="Paper set" value={cur} onChange={x => setSet(x.target.value)} className="h-8 rounded-md border border-line bg-white px-2 text-xs">{e.sets.map(s => <option key={s} value={s}>Set {s}</option>)}</select>}
+          <a href={url("pdf")} aria-disabled={!ws.questions.length} className={cx(!ws.questions.length && "pointer-events-none opacity-50")}><Button size="sm" variant="primary"><Download className="h-3.5 w-3.5" />PDF</Button></a>
+          <a href={url("docx")} aria-disabled={!ws.questions.length} className={cx(!ws.questions.length && "pointer-events-none opacity-50")}><Button size="sm"><Download className="h-3.5 w-3.5" />Word</Button></a></div></div>
+      {!ws.questions.length ? <Empty icon={<FileText className="h-8 w-8" />} title="Nothing to preview yet" text="The live A4 preview appears here as soon as questions exist." /> : <><div className="overflow-x-auto rounded-md bg-[#E9EDF2] p-3"><PaperView d={d} /></div><p className="text-[11px] text-muted">Preview approximates the exported layout; page breaks are decided at export. Edits you make autosave and appear here immediately.</p></>}
+    </div>);
+}

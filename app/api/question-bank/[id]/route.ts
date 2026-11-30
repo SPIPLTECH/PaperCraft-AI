@@ -1,0 +1,3 @@
+import { route, owned } from "@/lib/api"; import { QuestionBank } from "@/models"; import { QPatch } from "@/lib/validations"; import { fingerprint } from "@/services/question/bank";
+export const PATCH = route(async (req, { params, userId }) => { const b: any = await owned(QuestionBank, params.id, userId); const p = QPatch.parse(await req.json()); b.set(p); b.fingerprint = fingerprint(b.type, b.text); await b.save(); return { item: b }; });
+export const DELETE = route(async (_r, { params, userId }) => { const b: any = await owned(QuestionBank, params.id, userId); await b.deleteOne(); return { ok: true }; });

@@ -1,0 +1,22 @@
+"use client";
+import { useState } from "react"; import { AlertTriangle, CheckCircle2, Info, ShieldCheck, Sparkles, XCircle } from "lucide-react";
+import { api, ApiErr } from "@/lib/client"; import type { Issue } from "@/types"; import { Button, Card, Modal, useToast } from "@/components/ui"; import type { WS } from "./ctx";
+export default function ChecksPanel({ ws }: { ws: WS }) {
+  const toast = useToast(); const [busy, setBusy] = useState(""); const [confirm, setConfirm] = useState<Issue[] | null>(null);
+  const all = [...ws.issues, ...ws.aiIssues]; const errors = all.filter(i => i.level === "error"), warns = all.filter(i => i.level === "warning"), infos = all.filter(i => i.level === "info");
+  const label = (q?: string) => { if (!q) return ""; const row = ws.exam.rows.findIndex(r => ws.questions.find(x => x._id === q)?.rowId === r.id); const qs = ws.questions.filter(x => x.rowId === ws.exam.rows[row]?.id).sort((a, b) => a.order - b.order); return row >= 0 ? `Q.${row + 1} (${qs.findIndex(x => x._id === q) + 1})` : ""; };
+  const ai = async () => { setBusy("ai"); try { await ws.flush(); const d = await api(`/api/examinations/${ws.exam._id}/validate`, { method: "POST", body: {} }); ws.setAiIssues(d.issues); toast(d.issues.length ? `AI review found ${d.issues.length} point(s) to check.` : "AI review found no problems."); } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(""); } };
+  const finalize = async (accept: boolean) => { setBusy("fin"); try { await ws.flush(); await api(`/api/examinations/${ws.exam._id}/finalize`, { body: { acceptWarnings: accept } }); toast("Examination finalized and approved questions saved to your bank."); setConfirm(null); await ws.reload(); } catch (e) { if (e instanceof ApiErr && e.status === 409) setConfirm(e.data.issues.filter((i: Issue) => i.level === "warning")); else toast((e as Error).message, "error"); } finally { setBusy(""); } };
+  const row = (i: Issue, k: number) => <li key={k} className="flex items-start gap-2 py-2 text-sm">{i.level === "error" ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : i.level === "warning" ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" /> : <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />}<span className="text-ink">{i.questionId && <span className="mr-1 font-medium text-slate2">{label(i.questionId)}</span>}{i.message}</span></li>;
+  const final = ws.exam.status === "final";
+  return (
+    <div className="space-y-4">
+      <Card className="p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="flex items-center gap-2 text-sm font-semibold text-navy"><ShieldCheck className="h-4 w-4" />Paper quality checks</h3><p className="mt-0.5 text-xs text-muted">Structural checks run live. AI review is advisory and never edits your paper.</p></div>
+        <div className="flex gap-2"><Button loading={busy === "ai"} disabled={!ws.questions.length} onClick={ai}><Sparkles className="h-4 w-4" />Run AI review</Button><Button variant="primary" loading={busy === "fin"} disabled={!ws.questions.length || errors.length > 0 || final} onClick={() => finalize(false)}><CheckCircle2 className="h-4 w-4" />{final ? "Finalized" : "Approve & finalize"}</Button></div></div>
+        <div className="mt-3 flex gap-4 text-sm"><span className="text-danger">{errors.length} error{errors.length === 1 ? "" : "s"}</span><span className="text-warn">{warns.length} warning{warns.length === 1 ? "" : "s"}</span><span className="text-accent">{infos.length} note{infos.length === 1 ? "" : "s"}</span></div>
+        {errors.length > 0 && <p className="mt-2 text-xs text-muted">Resolve all errors to finalize. Finalizing saves the approved questions to your private bank.</p>}</Card>
+      {all.length === 0 ? <Card className="flex items-center gap-2 p-4 text-sm text-ok"><CheckCircle2 className="h-4 w-4" />No issues found.</Card> :
+        <Card className="divide-y divide-line px-4"><ul className="divide-y divide-line">{[...errors, ...warns, ...infos].map(row)}</ul></Card>}
+      <Modal open={!!confirm} onClose={() => setConfirm(null)} title="Finalize with warnings?" footer={<><Button onClick={() => setConfirm(null)}>Go back</Button><Button variant="primary" loading={busy === "fin"} onClick={() => finalize(true)}>Finalize anyway</Button></>}><p className="mb-2 text-sm text-slate2">These warnings remain. You can finalize and keep them if you are satisfied.</p><ul className="max-h-60 divide-y divide-line overflow-y-auto">{confirm?.map(row)}</ul></Modal>
+    </div>);
+}

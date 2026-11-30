@@ -1,0 +1,3 @@
+import { route, owned } from "@/lib/api"; import { PaperTemplate, School } from "@/models"; import { Template } from "@/lib/validations";
+export const GET = route(async (req, { userId }) => { const q: any = { owner: userId }; const s = req.nextUrl.searchParams.get("school"); if (s) q.$or = [{ school: s }, { school: null }, { school: { $exists: false } }]; return { templates: await PaperTemplate.find(q).sort({ createdAt: -1 }).lean() }; });
+export const POST = route(async (req, { userId }) => { const b = Template.parse(await req.json()); if (b.school) await owned(School, b.school, userId); return { template: await PaperTemplate.create({ ...b, school: b.school || undefined, owner: userId }) }; });
