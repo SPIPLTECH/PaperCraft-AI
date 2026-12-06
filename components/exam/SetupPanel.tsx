@@ -1,11 +1,17 @@
 "use client";
-import { useEffect, useState } from "react"; import { Wand2 } from "lucide-react";
+import { useEffect, useState } from "react"; import { Save, Wand2 } from "lucide-react";
 import { api, cx } from "@/lib/client"; import { LANGS } from "@/lib/constants"; import { autoWeightage } from "@/lib/blueprint"; import type { SourceT } from "@/types";
-import { Badge, Button, Field, Input, Select, Textarea, useToast } from "@/components/ui"; import { useShell } from "@/components/AppShell"; import type { WS } from "./ctx";
+import { Badge, Button, Field, Input, Modal, Select, Textarea, useToast } from "@/components/ui"; import SeasonField from "./SeasonField"; import { useShell } from "@/components/AppShell"; import type { WS } from "./ctx";
 export default function SetupPanel({ ws }: { ws: WS }) {
   const { exam: e, patch } = ws; const { schools } = useShell(); const toast = useToast(); const [sources, setSources] = useState<SourceT[]>([]); const [templates, setTemplates] = useState<any[]>([]);
   useEffect(() => { api(`/api/templates?school=${e.school}`).then(d => setTemplates(d.templates)).catch(() => {}); }, [e.school]); // eslint-disable-line
-  const applyTemplate = (id: string) => { const t = templates.find(x => x._id === id); if (!t) return; patch({ layout: t.layout, answerSpace: t.answerSpace, ...(t.instructions.length ? { instructions: t.instructions } : {}), ...(t.rows.length ? { rows: t.rows.map((r: any, i: number) => ({ id: "r" + Math.random().toString(36).slice(2, 6) + i, type: r.type, label: r.label, count: r.count, attempt: r.attempt, marksEach: r.marksEach, orAlternatives: r.orAlternatives })) } : {}) }); toast(`Template “${t.name}” applied${t.rows.length ? "; blueprint rows replaced" : ""}.`, "info"); };
+  const [saveAs, setSaveAs] = useState<string | null>(null); const [savingRules, setSavingRules] = useState(false);
+  const saveRules = async () => { setSavingRules(true); try {
+    await ws.flush();
+    const body = { name: saveAs!.trim(), school: e.school, layout: e.layout, answerSpace: e.answerSpace, instructions: e.instructions.filter(x => x.trim()), rows: e.rows, standard: e.standard, subject: e.subject, season: e.season ?? "", durationMin: e.durationMin, maxMarks: e.maxMarks, passingMarks: e.passingMarks, difficultyShares: e.difficultyShares };
+    const d = await api("/api/templates", { body }); setTemplates(t => [d.template, ...t]); setSaveAs(null); toast("Rules saved. Pick them under “Saved rules” when you create the next paper for this class.");
+  } catch (x) { toast((x as Error).message, "error"); } finally { setSavingRules(false); } };
+  const applyTemplate = (id: string) => { const t = templates.find(x => x._id === id); if (!t) return; patch({ layout: t.layout, answerSpace: t.answerSpace, ...(t.season ? { season: t.season } : {}), ...(t.durationMin ? { durationMin: t.durationMin } : {}), ...(t.maxMarks ? { maxMarks: t.maxMarks } : {}), ...(t.passingMarks != null ? { passingMarks: t.passingMarks } : {}), ...(t.difficultyShares?.Easy != null ? { difficultyShares: t.difficultyShares } : {}), ...(t.instructions.length ? { instructions: t.instructions } : {}), ...(t.rows.length ? { rows: t.rows.map((r: any, i: number) => ({ id: "r" + Math.random().toString(36).slice(2, 6) + i, type: r.type, label: r.label, count: r.count, attempt: r.attempt, marksEach: r.marksEach, orAlternatives: r.orAlternatives })) } : {}) }); toast(`Template “${t.name}” applied${t.rows.length ? "; blueprint rows replaced" : ""}.`, "info"); };
   useEffect(() => { api("/api/sources").then(d => setSources(d.sources.filter((s: SourceT) => s.chapters?.length))); }, []);
   const srcChapters = ws.source?.chapters ?? []; const sel = e.chapters.filter(c => c.selected); const sum = sel.reduce((s, c) => s + c.marks, 0);
   const changeSource = async (id: string) => {
@@ -18,8 +24,9 @@ export default function SetupPanel({ ws }: { ws: WS }) {
   return (
     <div className="space-y-5">
       <section className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Examination</h3>
-        {templates.length > 0 && <Field label="Paper template"><Select value="" onChange={x => applyTemplate(x.target.value)}><option value="">Apply a template…</option>{templates.map(t => <option key={t._id} value={t._id}>{t.name}</option>)}</Select></Field>}
+        {templates.length > 0 && <Field label="Saved rules"><Select value="" onChange={x => applyTemplate(x.target.value)}><option value="">Apply saved rules…</option>{templates.map(t => <option key={t._id} value={t._id}>{t.name}{t.standard ? ` · Std ${t.standard}` : ""}</option>)}</Select></Field>}
         <Field label="Examination name"><Input value={e.name} onChange={x => patch({ name: x.target.value })} /></Field>
+        <SeasonField key={e._id} value={e.season ?? ""} onChange={v => patch({ season: v })} />
         <Field label="School"><Select value={e.school} onChange={x => patch({ school: x.target.value })}>{schools.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}</Select></Field>
         <div className="grid grid-cols-2 gap-3"><Field label="Standard"><Input value={e.standard} onChange={x => patch({ standard: x.target.value })} /></Field><Field label="Subject"><Input value={e.subject} onChange={x => patch({ subject: x.target.value })} /></Field>
           <Field label="Date"><Input type="date" value={e.date ?? ""} onChange={x => patch({ date: x.target.value })} /></Field><Field label="Academic year"><Input value={e.academicYear ?? ""} onChange={x => patch({ academicYear: x.target.value })} /></Field>
@@ -34,6 +41,11 @@ export default function SetupPanel({ ws }: { ws: WS }) {
         <label className="flex items-center gap-2 text-sm text-slate2"><input type="checkbox" checked={e.answerSpace} onChange={x => patch({ answerSpace: x.target.checked })} />Include answer space on the paper</label>
         <label className="flex items-center gap-2 text-sm text-slate2"><input type="checkbox" checked={e.printPassing} onChange={x => patch({ printPassing: x.target.checked })} />Show passing marks on paper</label>
         <Field label="General instructions (one per line)" hint="Leave empty to use the school default."><Textarea value={e.instructions.join("\n")} onChange={x => patch({ instructions: x.target.value.split("\n") })} /></Field>
+        <Button size="sm" className="w-full" onClick={() => setSaveAs(`Std ${e.standard} ${e.subject}${e.season ? ` – ${e.season}` : ""}`.trim())}><Save className="h-3.5 w-3.5" />Save these rules for reuse</Button>
+        <Modal open={saveAs !== null} onClose={() => setSaveAs(null)} title="Save rules for reuse" footer={<><Button onClick={() => setSaveAs(null)}>Cancel</Button><Button variant="primary" loading={savingRules} disabled={(saveAs ?? "").trim().length < 2} onClick={saveRules}>Save rules</Button></>}>
+          <div className="space-y-3"><Field label="Name"><Input autoFocus value={saveAs ?? ""} onChange={x => setSaveAs(x.target.value)} maxLength={100} /></Field>
+            <p className="text-xs text-slate2">Saves the blueprint ({e.rows.length} sections), marks ({e.maxMarks} max, {e.passingMarks} passing), duration, season, difficulty mix, layout and instructions of this paper. Next time, choose them under <b>Saved rules</b> and the new paper starts with the same setup. Manage them under Templates.</p></div>
+        </Modal>
         {e.sets.length > 1 && <p className="text-[11px] text-muted">{e.setMode === "equivalent" ? "Each extra set gets different questions with the same sections, marks, chapters and difficulty. Generate them from the Questions tab." : "Sets contain the same questions in a different order, with a separate answer key per set."}</p>}
       </section>
       <section className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Syllabus scope</h3>

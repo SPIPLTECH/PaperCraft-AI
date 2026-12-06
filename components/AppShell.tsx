@@ -10,9 +10,9 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }, { href: "/exams/new", label: "Create Question Paper", icon: FilePlus2 },
   { href: "/exams", label: "My Examinations", icon: FolderOpen }, { href: "/question-bank", label: "Question Bank", icon: Library },
   { href: "/sources", label: "Academic Sources", icon: BookOpen }, { href: "/schools", label: "School Profiles", icon: SchoolIcon },
-  { href: "/templates", label: "Templates", icon: LayoutTemplate }, { href: "/settings", label: "Settings", icon: SettingsIcon },
+  { href: "/templates", label: "Templates & Rules", icon: LayoutTemplate }, { href: "/settings", label: "Settings", icon: SettingsIcon },
 ];
-const LABELS: Record<string, string> = { dashboard: "Dashboard", exams: "My Examinations", new: "Create Question Paper", "question-bank": "Question Bank", sources: "Academic Sources", schools: "School Profiles", templates: "Templates", settings: "Settings" };
+const LABELS: Record<string, string> = { dashboard: "Dashboard", exams: "My Examinations", new: "Create Question Paper", "question-bank": "Question Bank", sources: "Academic Sources", schools: "School Profiles", templates: "Templates & Rules", settings: "Settings" };
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname(); const router = useRouter();

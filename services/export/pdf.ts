@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit"; import path from "path";
-import type { PDoc } from "@/lib/paper";
+import type { PDoc } from "@/lib/paper"; import { fitBox, type Logo } from "./logo";
 let fontkit: any;
 
 const F = (pkg: string, file: string) => path.join(process.cwd(), "node_modules/@fontsource", pkg, "files", file);
@@ -37,7 +37,13 @@ function put(doc: Doc, text: string, x: number, y: number, width: number, size: 
 }
 const hOf = (doc: Doc, text: string, width: number, size: number, bold = false) => { const r = runs(text, bold)[0]; return doc.fontSize(size).font(r?.font ?? "L").heightOfString(text, { width }) * 1.08; };
 
-export async function renderPdf(d: PDoc, logo: Buffer | null): Promise<Buffer> {
+/** Font size (<= size, >= min) at which a single-line text fits the width. */
+function fitSize(doc: Doc, text: string, width: number, size: number, min: number, bold = false) {
+  for (let s = size; s > min; s -= 0.5) { doc.fontSize(s); if (runs(text, bold).reduce((w, r) => w + doc.font(r.font).widthOfString(r.text), 0) <= width) return s; }
+  return min;
+}
+
+export async function renderPdf(d: PDoc, logo: Logo | null): Promise<Buffer> {
   if (!fontkit) { const m: any = await import("fontkit"); fontkit = m.openSync ? m : m.default; }
   const M = d.compact ? 38 : 50; const doc = new PDFDocument({ size: "A4", margins: { top: M, bottom: M + 8, left: M, right: M }, bufferPages: true, info: { Title: `${d.header.school} – ${d.header.examLine}` } });
   for (const f of FONTS) { doc.registerFont(f.n, f.r); if (f.b) doc.registerFont(f.n + "-B", f.b); }
@@ -45,22 +51,27 @@ export async function renderPdf(d: PDoc, logo: Buffer | null): Promise<Buffer> {
   const W = doc.page.width - 2 * M, base = d.compact ? 10 : 11, MW = 46, TW = W - MW, gap = d.compact ? 5 : 8;
   const ensure = (h: number) => { if (doc.y + h > doc.page.height - doc.page.margins.bottom) doc.addPage(); };
 
-  // header
-  let y = M; const hx = M;
-  if (logo) { try { doc.image(logo, hx, y, { fit: [54, 54] }); } catch { /* unsupported image: skip logo */ } }
-  put(doc, d.header.school, hx, y, W, 15, { bold: true, align: "center" }); y = doc.y;
-  if (d.header.address) { put(doc, d.header.address, hx, y, W, 9, { align: "center" }); y = doc.y; }
-  y = Math.max(y, M + (logo ? 58 : 0)) + 2;
-  put(doc, d.header.examLine, hx, y, W, 12, { bold: true, align: "center" }); y = doc.y + 4;
-  put(doc, d.header.stdLine, hx, y, W, 11, { bold: true, align: "center" }); y = doc.y + 4;
-  if (d.header.set) put(doc, d.header.set, hx, M, W, 10, { bold: true, align: "right" });
-  put(doc, d.header.time, hx, y, W / 2, base); put(doc, d.header.max, hx + W / 2, y, W / 2, base, { align: "right" }); y += base * 1.5;
-  put(doc, d.header.date, hx, y, W / 2, base); put(doc, d.header.roll, hx + W / 2, y, W / 2, base, { align: "right" }); y += base * 1.5;
+  // header: logo in a fixed box on the left; text centred in the space that mirrors it so nothing overlaps the logo
+  const LB = d.compact ? 54 : 64, side = logo ? LB + 10 : d.header.set ? 56 : 0, tx = M + side, tw = W - 2 * side; let y = M;
+  if (logo) { try { const f = fitBox(logo, LB, LB); doc.image(logo.data, M + (LB - f.width) / 2, y + (LB - f.height) / 2, { width: f.width, height: f.height }); } catch { /* unreadable image: skip logo */ } }
+  if (d.header.set) { const bw = 48; doc.rect(M + W - bw, y, bw, 20).lineWidth(0.9).strokeColor("#000").stroke(); put(doc, d.header.set, M + W - bw, y + 5, bw, 10, { bold: true, align: "center" }); }
+  // school name: one line if it fits at a readable size, otherwise two balanced centred lines
+  const NS = d.compact ? 15 : 17; let ns = fitSize(doc, d.header.school || " ", tw, NS, 13, true); let nameLines = [d.header.school];
+  if (ns <= 13 && d.header.school.includes(" ")) { const w = d.header.school.split(" "); let best = 1, diff = Infinity; for (let i = 1; i < w.length; i++) { const l = w.slice(0, i).join(" ").length, r = w.slice(i).join(" ").length; if (Math.abs(l - r) < diff) { diff = Math.abs(l - r); best = i; } } nameLines = [w.slice(0, best).join(" "), w.slice(best).join(" ")]; ns = Math.min(...nameLines.map(l => fitSize(doc, l, tw, NS - 1, 10, true))); }
+  y += logo && nameLines.length === 1 ? 4 : 0; for (const l of nameLines) { put(doc, l, tx, y, tw, ns, { bold: true, align: "center" }); y = doc.y; } y += 1;
+  if (d.header.address) { const as = fitSize(doc, d.header.address, tw, 9.5, 7); put(doc, d.header.address, tx, y, tw, as, { align: "center" }); y = doc.y; }
+  if (d.header.contact) { const cs = fitSize(doc, d.header.contact, tw, 8.5, 6.5); put(doc, d.header.contact, tx, y, tw, cs, { align: "center", gray: true }); y = doc.y; }
+  y = Math.max(y, M + (logo ? LB : 0)) + 5;
+  doc.moveTo(M, y).lineTo(M + W, y).lineWidth(1.4).strokeColor("#000").stroke(); doc.moveTo(M, y + 2.6).lineTo(M + W, y + 2.6).lineWidth(0.5).stroke(); y += 8;
+  put(doc, d.header.examLine, M, y, W, fitSize(doc, d.header.examLine, W, 12.5, 9, true), { bold: true, align: "center" }); y = doc.y + 2;
+  put(doc, d.header.stdLine, M, y, W, 11, { bold: true, align: "center" }); y = doc.y + 6;
+  put(doc, d.header.time, M, y, W / 2, base, { bold: true }); put(doc, d.header.max, M + W / 2, y, W / 2, base, { bold: true, align: "right" }); y += base * 1.5;
+  put(doc, d.header.date, M, y, W / 2, base); put(doc, d.header.roll, M + W / 2, y, W / 2, base, { align: "right" }); y += base * 1.5;
   doc.moveTo(M, y).lineTo(M + W, y).lineWidth(0.8).strokeColor("#000").stroke(); doc.y = y + 6;
   if (d.docTitle) { put(doc, d.docTitle + (d.header.set ? ` – ${d.header.set}` : ""), M, doc.y + 2, W, 13, { bold: true, align: "center" }); doc.y += 4; }
   if (d.kind === "paper" && d.instructions.length) {
     put(doc, d.ui.instr + ":", M, doc.y, W, base, { bold: true });
-    d.instructions.forEach((t, i) => { ensure(hOf(doc, t, W - 16, base - 1)); put(doc, `${i + 1}.`, M, doc.y, 16, base - 1); const yy = doc.y; doc.y = yy - (base - 1) * 1.25; put(doc, t, M + 16, doc.y, W - 16, base - 1); });
+    d.instructions.forEach((t, i) => { ensure(hOf(doc, t, W - 16, base - 1)); const iy = doc.y; put(doc, `${i + 1}.`, M, iy, 16, base - 1); put(doc, t, M + 16, iy, W - 16, base - 1); });
     doc.y += 2; doc.moveTo(M, doc.y).lineTo(M + W, doc.y).lineWidth(0.4).strokeColor("#888").stroke(); doc.y += 8;
   }
 

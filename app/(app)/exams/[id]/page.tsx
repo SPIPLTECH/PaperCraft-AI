@@ -1,14 +1,15 @@
 "use client";
 import { useParams, useSearchParams } from "next/navigation"; import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"; import { CheckCircle2, Loader2 } from "lucide-react";
 import { api, cx } from "@/lib/client"; import { validateAllSets } from "@/lib/validate"; import type { Exam, Issue, Question, SchoolT } from "@/types"; import type { DocKind } from "@/lib/paper";
-import { Badge, Skeleton, useToast } from "@/components/ui"; import type { WS } from "@/components/exam/ctx";
+import { Badge, Skeleton, useToast } from "@/components/ui"; import type { WS } from "@/components/exam/ctx"; import type { Quota } from "@/components/QuotaNote";
 import SetupPanel from "@/components/exam/SetupPanel"; import BlueprintPanel from "@/components/exam/BlueprintPanel"; import QuestionsPanel from "@/components/exam/QuestionsPanel"; import ChecksPanel from "@/components/exam/ChecksPanel"; import PreviewPanel from "@/components/exam/PreviewPanel";
 
-const KEYS = ["school", "source", "name", "standard", "subject", "date", "academicYear", "durationMin", "maxMarks", "passingMarks", "printPassing", "paperLanguage", "keyLanguage", "examMode", "sets", "instructions", "mode", "scope", "chapters", "rows", "difficultyShares", "setMode", "bloomShares", "competency", "timeOverrideMin", "answerSpace", "layout"];
+const KEYS = ["school", "source", "name", "season", "standard", "subject", "date", "academicYear", "durationMin", "maxMarks", "passingMarks", "printPassing", "paperLanguage", "keyLanguage", "examMode", "sets", "instructions", "mode", "scope", "chapters", "rows", "difficultyShares", "setMode", "bloomShares", "competency", "timeOverrideMin", "answerSpace", "layout"];
 function Workspace() {
   const { id } = useParams<{ id: string }>(); const sp = useSearchParams(); const toast = useToast();
   const [exam, setExam] = useState<Exam | null>(null); const [school, setSchool] = useState<SchoolT | null>(null); const [source, setSource] = useState<WS["source"]>(null); const [questions, setQuestions] = useState<Question[]>([]);
   const [aiIssues, setAiIssues] = useState<Issue[]>([]); const [save, setSave] = useState<"saved" | "saving" | "error">("saved"); const [step, setStep] = useState<"setup" | "blueprint" | "preview">("blueprint"); const [tab, setTab] = useState<"blueprint" | "questions" | "checks">("blueprint");
+  const [quota, setQuota] = useState<Quota | null>(null); useEffect(() => { api("/api/usage/daily").then(d => setQuota(d.quota)).catch(() => {}); }, []);
   const [activeSet, setActiveSet] = useState(""); const pending = useRef<Record<string, unknown>>({}); const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); const initDoc = (["key", "scheme"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "paper") as DocKind;
   const load = useCallback(async () => { const d = await api(`/api/examinations/${id}`); setExam(d.exam); setSchool(d.school); setSource(d.source); setQuestions(d.questions); }, [id]);
   useEffect(() => { load().catch(e => toast(e.message, "error")); if (sp.get("tab")) setStep("preview"); }, [load]); // eslint-disable-line
@@ -17,7 +18,7 @@ function Workspace() {
   useEffect(() => { const h = () => { if (Object.keys(pending.current).length) flush().catch(() => {}); }; window.addEventListener("beforeunload", h); return () => window.removeEventListener("beforeunload", h); }, [flush]);
   const issues = useMemo(() => (exam ? validateAllSets(exam, questions) : []), [exam, questions]);
   if (!exam) return <div className="grid gap-4 xl:grid-cols-3"><Skeleton className="h-96" /><Skeleton className="h-96" /><Skeleton className="h-96" /></div>;
-  const ws: WS = { exam, school, source, questions, setQuestions, patch, flush, reload: load, issues, aiIssues, setAiIssues, activeSet: exam.sets.includes(activeSet) ? activeSet : exam.sets[0], setActiveSet, goTab: setTab };
+  const ws: WS = { exam, school, source, questions, setQuestions, patch, flush, reload: load, issues, aiIssues, setAiIssues, activeSet: exam.sets.includes(activeSet) ? activeSet : exam.sets[0], setActiveSet, goTab: setTab, quota, setQuota };
   const errs = issues.filter(i => i.level === "error").length + aiIssues.filter(i => i.level === "error").length; const warns = issues.filter(i => i.level === "warning").length + aiIssues.length;
   const readOnly = exam.status === "archived";
   const panel = "rounded-lg border border-line bg-white shadow-card xl:h-[calc(100vh-7.5rem)] xl:overflow-y-auto";

@@ -13,6 +13,7 @@ export const User = M("User", S({
 export const School = M("School", S({
   owner: { type: ObjId, ref: "User", required: true, index: true }, name: { type: String, required: true, trim: true },
   logoKey: String, logoUrl: String, address: String, teacherName: String, academicYear: String,
+  principalName: String, principalDesignation: String, contactNo: String, email: String,
   board: { type: String, default: "Maharashtra State Board" }, medium: { type: String, default: "English" }, standard: String, subject: String,
   paperFormat: { layout: { type: String, enum: ["standard", "compact"], default: "standard" }, instructions: [String], answerSpace: { type: Boolean, default: false } },
 }, T));
@@ -36,7 +37,7 @@ const RowS = S({ id: String, type: String, label: String, count: Number, attempt
 export const Examination = M("Examination", (() => {
   const s = S({
     owner: { type: ObjId, ref: "User", required: true, index: true }, school: { type: ObjId, ref: "School", required: true }, source: { type: ObjId, ref: "AcademicSource" },
-    name: { type: String, required: true }, standard: { type: String, required: true }, subject: { type: String, required: true }, date: String, academicYear: String,
+    name: { type: String, required: true }, standard: { type: String, required: true }, subject: { type: String, required: true }, date: String, academicYear: String, season: { type: String, default: "" },
     durationMin: { type: Number, default: 90 }, maxMarks: { type: Number, default: 40 }, passingMarks: { type: Number, default: 14 }, printPassing: { type: Boolean, default: false },
     paperLanguage: { type: String, default: "english" }, keyLanguage: { type: String, default: "english" }, examMode: { type: String, default: "Written" },
     sets: { type: [String], default: ["A"] }, instructions: [String],
@@ -73,6 +74,9 @@ export const QuestionBank = M("QuestionBank", (() => {
 
 export const PasswordReset = M("PasswordReset", (() => { const s = S({ user: { type: ObjId, required: true, index: true }, tokenHash: { type: String, required: true, index: true }, expiresAt: { type: Date, required: true }, used: { type: Boolean, default: false } }, T); s.index({ expiresAt: 1 }, { expireAfterSeconds: 86400 }); return s; })());
 export const Notification = M("Notification", S({ owner: { type: ObjId, required: true, index: true }, kind: { type: String, default: "info" }, title: { type: String, required: true }, body: String, href: String, read: { type: Boolean, default: false } }, T));
-export const PaperTemplate = M("PaperTemplate", (() => { const s = S({ owner: { type: ObjId, required: true, index: true }, school: { type: ObjId, ref: "School" }, name: { type: String, required: true }, layout: { type: String, default: "standard" }, answerSpace: { type: Boolean, default: false }, instructions: [String], rows: [RowS], sampleKey: String, sampleUrl: String, sampleName: String }, T); return s; })());
+export const PaperTemplate = M("PaperTemplate", (() => { const s = S({ owner: { type: ObjId, required: true, index: true }, school: { type: ObjId, ref: "School" }, name: { type: String, required: true }, layout: { type: String, default: "standard" }, answerSpace: { type: Boolean, default: false }, instructions: [String], rows: [RowS],
+  standard: String, subject: String, season: String, durationMin: Number, maxMarks: Number, passingMarks: Number, difficultyShares: { Easy: Number, Moderate: Number, Challenging: Number }, sampleKey: String, sampleUrl: String, sampleName: String }, T); return s; })());
+/** Paper-generation requests per teacher per calendar day (IST); see lib/quota.ts. */
+export const DailyUsage = M("DailyUsage", (() => { const s = S({ owner: { type: ObjId, required: true }, day: { type: String, required: true }, papers: { type: Number, default: 0 } }, T); s.index({ owner: 1, day: 1 }, { unique: true }); s.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 86400 }); return s; })());
 export const AIUsageLog = M("AIUsageLog", S({ owner: ObjId, purpose: String, model: String, inputTokens: Number, outputTokens: Number, ms: Number, ok: Boolean, error: String }, T));
 export { mongoose };

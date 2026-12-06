@@ -6,9 +6,13 @@ function PaperView({ d }: { d: PDoc }) {
   const h = d.header;
   return (
     <div className={cx("paper mx-auto w-full max-w-[794px] bg-white text-black shadow-[0_1px_8px_rgba(23,43,77,.15)]", d.compact ? "p-6 text-[12px]" : "p-8 text-[13px]")} style={{ lineHeight: 1.45 }}>
-      <div className="relative text-center">{h.logoUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={h.logoUrl} alt="" className="absolute left-0 top-0 h-14 w-14 object-contain" />}{h.set && <div className="absolute right-0 top-0 font-bold">{h.set}</div>}
-        <div className="text-[17px] font-bold">{h.school || "School name"}</div>{h.address && <div className="text-[11px]">{h.address}</div>}<div className="mt-1 font-bold">{h.examLine}</div><div className="font-bold">{h.stdLine}</div></div>
-      <div className="mt-2 flex justify-between"><span>{h.time}</span><span>{h.max}</span></div><div className="flex justify-between border-b border-black pb-1"><span>{h.date}</span><span>{h.roll}</span></div>
+      <div className={cx("grid items-center gap-2", h.logoUrl || h.set ? "grid-cols-[64px_minmax(0,1fr)_64px]" : "grid-cols-1")}>
+        {(h.logoUrl || h.set) && <div className="flex h-16 w-16 items-center justify-center">{h.logoUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={h.logoUrl} alt="School logo" className="max-h-16 max-w-16 object-contain" />}</div>}
+        <div className="min-w-0 text-center"><div className="text-[17px] font-bold leading-tight">{h.school || "School name"}</div>{h.address && <div className="text-[11px]">{h.address}</div>}{h.contact && <div className="text-[10px] text-neutral-600">{h.contact}</div>}</div>
+        {(h.logoUrl || h.set) && <div className="self-start text-right">{h.set && <span className="inline-block border border-black px-2 py-0.5 text-[12px] font-bold">{h.set}</span>}</div>}
+      </div>
+      <div className="mt-1.5 border-t-[3px] border-double border-black pt-1 text-center"><div className="font-bold">{h.examLine}</div><div className="font-bold">{h.stdLine}</div></div>
+      <div className="mt-2 flex justify-between font-semibold"><span>{h.time}</span><span>{h.max}</span></div><div className="flex justify-between border-b border-black pb-1"><span>{h.date}</span><span>{h.roll}</span></div>
       {d.docTitle && <div className="my-2 text-center text-[15px] font-bold">{d.docTitle}{h.set ? ` – ${h.set}` : ""}</div>}
       {d.kind === "paper" && d.instructions.length > 0 && <div className="mb-2 mt-2 border-b border-neutral-400 pb-2"><div className="font-bold">{d.ui.instr}:</div><ol className="list-decimal pl-5 text-[12px]">{d.instructions.map((t, i) => <li key={i}>{t}</li>)}</ol></div>}
       {d.sections.map(s => <div key={s.no} className="mt-3"><div className="flex justify-between font-bold"><span>Q.{s.no}&nbsp;&nbsp;{s.heading}</span><span>[{s.marksTotal}]</span></div>{s.note && <div className="pl-8 text-[11px] text-neutral-600">{s.note}</div>}

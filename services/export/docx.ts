@@ -1,20 +1,25 @@
-import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, TabStopType, ImageRun, Footer, PageNumber, BorderStyle } from "docx";
-import type { PDoc } from "@/lib/paper";
+import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, TabStopType, ImageRun, Footer, PageNumber, BorderStyle, VerticalAlign } from "docx";
+import type { PDoc } from "@/lib/paper"; import { fitBox, type Logo } from "./logo";
 const RIGHT = 9638; const FONT = "Nirmala UI";
 const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }; const noBorders = { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none };
 const t = (text: string, o: { bold?: boolean; size?: number; color?: string } = {}) => new TextRun({ text, bold: o.bold, size: o.size, color: o.color, font: FONT });
 const p = (children: TextRun[], o: { align?: (typeof AlignmentType)[keyof typeof AlignmentType]; left?: number; after?: number; before?: number; tabRight?: boolean; keepNext?: boolean } = {}) =>
   new Paragraph({ children, alignment: o.align, indent: o.left ? { left: o.left } : undefined, spacing: { after: o.after ?? 80, before: o.before ?? 0 }, tabStops: o.tabRight ? [{ type: TabStopType.RIGHT, position: RIGHT }] : undefined, keepNext: o.keepNext });
 
-function imgType(b: Buffer): "png" | "jpg" { return b[0] === 0x89 ? "png" : "jpg"; }
-export async function renderDocx(d: PDoc, logo: Buffer | null): Promise<Buffer> {
+export async function renderDocx(d: PDoc, logo: Logo | null): Promise<Buffer> {
   const body: (Paragraph | Table)[] = []; const sz = d.compact ? 20 : 22; const C = AlignmentType.CENTER;
-  if (logo) { try { body.push(new Paragraph({ alignment: C, children: [new ImageRun({ type: imgType(logo), data: logo, transformation: { width: 60, height: 60 } })] })); } catch { /* skip logo */ } }
-  body.push(p([t(d.header.school, { bold: true, size: 30 })], { align: C, after: 20 }));
-  if (d.header.address) body.push(p([t(d.header.address, { size: 18 })], { align: C, after: 60 }));
+  // header: borderless 3-column table (logo | centred school details | set label) so the logo never pushes the text off-centre
+  const SIDE = 1500, MID = 9638 - 2 * SIDE; const cellB = { top: none, bottom: none, left: none, right: none };
+  let logoRun: ImageRun | null = null; if (logo) { try { logoRun = new ImageRun({ type: "png", data: logo.data, transformation: fitBox(logo, 80, 80) }); } catch { /* skip logo */ } }
+  const mid = [p([t(d.header.school, { bold: true, size: d.header.school.length > 45 ? 26 : 32 })], { align: C, after: 20 }), ...(d.header.address ? [p([t(d.header.address, { size: 18 })], { align: C, after: 10 })] : []), ...(d.header.contact ? [p([t(d.header.contact, { size: 16, color: "555555" })], { align: C, after: 0 })] : [])];
+  body.push(new Table({ width: { size: 9638, type: WidthType.DXA }, columnWidths: [SIDE, MID, SIDE], borders: noBorders, rows: [new TableRow({ children: [
+    new TableCell({ width: { size: SIDE, type: WidthType.DXA }, borders: cellB, verticalAlign: VerticalAlign.CENTER, children: [new Paragraph({ children: logoRun ? [logoRun] : [] })] }),
+    new TableCell({ width: { size: MID, type: WidthType.DXA }, borders: cellB, verticalAlign: VerticalAlign.CENTER, children: mid }),
+    new TableCell({ width: { size: SIDE, type: WidthType.DXA }, borders: cellB, children: [p(d.header.set ? [t(d.header.set, { bold: true, size: sz })] : [], { align: AlignmentType.RIGHT, after: 0 })] }),
+  ] })] }));
+  body.push(new Paragraph({ border: { bottom: { style: BorderStyle.DOUBLE, size: 6, color: "000000", space: 1 } }, spacing: { after: 100 } }));
   body.push(p([t(d.header.examLine, { bold: true, size: 24 })], { align: C, after: 20 }), p([t(d.header.stdLine, { bold: true, size: 22 })], { align: C, after: 100 }));
-  if (d.header.set) body.push(p([t(d.header.set, { bold: true })], { align: AlignmentType.RIGHT, after: 40 }));
-  body.push(p([t(d.header.time, { size: sz }), t("\t"), t(d.header.max, { size: sz })], { tabRight: true, after: 40 }), p([t(d.header.date, { size: sz }), t("\t"), t(d.header.roll, { size: sz })], { tabRight: true, after: 80 }));
+  body.push(p([t(d.header.time, { size: sz, bold: true }), t("\t"), t(d.header.max, { size: sz, bold: true })], { tabRight: true, after: 40 }), p([t(d.header.date, { size: sz }), t("\t"), t(d.header.roll, { size: sz })], { tabRight: true, after: 80 }));
   body.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: "000000", space: 1 } }, spacing: { after: 100 } }));
   if (d.docTitle) body.push(p([t(d.docTitle, { bold: true, size: 26 })], { align: C, after: 120 }));
   if (d.kind === "paper" && d.instructions.length) { body.push(p([t(d.ui.instr + ":", { bold: true, size: sz })], { after: 40 })); d.instructions.forEach((s, i) => body.push(p([t(`${i + 1}. ${s}`, { size: sz - 2 })], { left: 280, after: 30 }))); body.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "888888", space: 1 } }, spacing: { after: 120 } })); }

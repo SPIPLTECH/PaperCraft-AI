@@ -25,6 +25,7 @@ Production: `npm run build && npm start` (Node 18.18+). On Vercel set the same e
 | `MAX_UPLOAD_MB` | no | Default 15 |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | no | Email for password reset. Without SMTP the reset link is shown on screen in development only |
 | `ADMIN_EMAIL` `ADMIN_PASSWORD` | no | Admin login credentials, read only from `.env`. Log in at `/login`; the admin account is created automatically. Admin sees all teachers' AI usage under Settings. That email cannot be registered as a teacher |
+| `DAILY_PAPER_LIMIT` | no | Paper-generation requests per teacher per day (default `5`). Each Generate / Regenerate / Generate-set click counts once; nothing is counted if no question was produced. Resets at midnight India time. Admin is not limited |
 | `NEXT_PUBLIC_APP_URL` | no | Public URL |
 
 ## 3. Teacher workflow

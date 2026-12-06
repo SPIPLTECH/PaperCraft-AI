@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react"; import { AlertTriangle, CheckCircle2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { api, cx } from "@/lib/client"; import { QTYPES, qtype, DIFFICULTIES, BLOOMS, DEFAULT_BLOOM } from "@/lib/constants"; import { checkBlueprint, distributeMarks, rowErrors } from "@/lib/blueprint"; import { planSlots } from "@/lib/planner"; import { estimateMinutes } from "@/lib/timing"; import type { BlueprintRow } from "@/types";
-import { Badge, Button, Card, Confirm, Field, Input, Select, useToast } from "@/components/ui"; import type { WS } from "./ctx";
+import { Badge, Button, Card, Confirm, Field, Input, Select, useToast } from "@/components/ui"; import type { WS } from "./ctx"; import QuotaNote from "@/components/QuotaNote"; import { ApiErr } from "@/lib/client";
 const rid = () => "r" + Math.random().toString(36).slice(2, 7);
 export default function BlueprintPanel({ ws }: { ws: WS }) {
   const { exam: e, patch } = ws; const toast = useToast(); const [busy, setBusy] = useState(""); const [bankPct, setBankPct] = useState(0); const [avoid, setAvoid] = useState(false); const [confirmRegen, setConfirmRegen] = useState(false); const [rowDel, setRowDel] = useState<BlueprintRow | null>(null); const [newType, setNewType] = useState("SHORT");
@@ -14,10 +14,11 @@ export default function BlueprintPanel({ ws }: { ws: WS }) {
   const upd = (id: string, p: Partial<BlueprintRow>) => patch({ rows: e.rows.map(r => { if (r.id !== id) return r; const n = { ...r, ...p }; if (n.orAlternatives && p.count !== undefined) n.attempt = Math.floor(n.count / 2); if (p.orAlternatives) { if (n.count % 2) n.count++; n.attempt = n.count / 2; } if (!n.orAlternatives && p.count !== undefined && n.attempt > n.count) n.attempt = n.count; return n; }) });
   const quick = async () => { setBusy("quick"); try { await ws.flush(); const d = await api("/api/ai/blueprint", { body: { examId: e._id } }); patch({ rows: d.rows }); toast(d.source === "ai" ? "AI blueprint applied. Adjust as needed." : "AI suggestion was not valid; a standard blueprint was applied.", d.source === "ai" ? "ok" : "info"); } catch (x) { toast((x as Error).message, "error"); } finally { setBusy(""); } };
   const generate = async (regenerate: boolean) => {
-    setBusy("gen"); try { await ws.flush(); const d = await api(`/api/examinations/${e._id}/generate`, { body: { regenerate, bankPercent: bankPct, avoidRecent: avoid } }); ws.setQuestions(d.questions);
-      toast(`${d.generated} generated${d.fromBank ? `, ${d.fromBank} from your bank` : ""}${d.failed ? `, ${d.failed} failed — run Generate again to fill them` : ""}.`, d.failed ? "error" : "ok"); if (d.noSourceText) toast("This source has no extracted text, so questions follow chapter names only and carry no page references.", "info"); ws.goTab("questions");
-    } catch (x) { toast((x as Error).message, "error"); } finally { setBusy(""); }
+    setBusy("gen"); try { await ws.flush(); const d = await api(`/api/examinations/${e._id}/generate`, { body: { regenerate, bankPercent: bankPct, avoidRecent: avoid } }); ws.setQuestions(d.questions); if (d.quota) ws.setQuota(d.quota);
+      toast(`${d.generated} generated${d.fromBank ? `, ${d.fromBank} from your bank` : ""}${d.failed ? `, ${d.failed} failed — run Generate again to fill them` : ""}.${d.savedToBank ? ` ${d.savedToBank} saved to your question bank.` : ""}`, d.failed ? "error" : "ok"); if (d.noSourceText) toast("This source has no extracted text, so questions follow chapter names only and carry no page references.", "info"); ws.goTab("questions");
+    } catch (x) { if (x instanceof ApiErr && x.data?.quota) ws.setQuota(x.data.quota); toast((x as Error).message, "error"); } finally { setBusy(""); }
   };
+  const outOfQuota = !!ws.quota && !ws.quota.unlimited && ws.quota.remaining === 0;
   const removeRow = async (r: BlueprintRow) => { const qs = ws.questions.filter(q => q.rowId === r.id); try { for (const q of qs) await api(`/api/questions/${q._id}?confirm=1`, { method: "DELETE" }); ws.setQuestions(p => p.filter(q => q.rowId !== r.id)); patch({ rows: e.rows.filter(x => x.id !== r.id) }); } catch (x) { toast((x as Error).message, "error"); } };
   const num = "h-8 w-16 rounded border border-line px-1.5 text-right text-sm";
   return (
@@ -48,12 +49,13 @@ export default function BlueprintPanel({ ws }: { ws: WS }) {
         <div className="flex items-end gap-3"><div className={cx("text-2xl font-semibold tabular-nums", eff > e.durationMin ? "text-warn" : "text-navy")}>{eff} <span className="text-sm font-normal text-muted">/ {e.durationMin} min</span></div><Field label="Override (min)"><Input className="w-24" type="number" min={1} placeholder={String(est)} value={e.timeOverrideMin ?? ""} onChange={x => patch({ timeOverrideMin: x.target.value ? +x.target.value : null })} /></Field></div></div>
         {eff > e.durationMin && <p className="mt-2 flex items-center gap-1 text-xs text-warn"><AlertTriangle className="h-3.5 w-3.5" />Estimated time exceeds the examination duration.</p>}</Card>
       <Card className="p-4"><h3 className="mb-3 text-sm font-semibold text-navy">Generate</h3>
-        <div className="mb-3 grid gap-3 sm:grid-cols-2"><Field label="Reuse approved questions from my bank"><Select value={bankPct} onChange={x => setBankPct(+x.target.value)}><option value={0}>None – all newly generated</option><option value={50}>50% bank, 50% new</option></Select></Field>
+        <div className="mb-3 grid gap-3 sm:grid-cols-2"><Field label="Reuse questions from my bank"><Select value={bankPct} onChange={x => setBankPct(+x.target.value)}><option value={0}>None – all newly generated</option><option value={50}>50% bank, 50% new</option></Select></Field>
           <label className="flex items-end gap-2 pb-2 text-sm text-slate2"><input type="checkbox" checked={avoid} onChange={x => setAvoid(x.target.checked)} />Avoid questions used in my previous 3 examinations</label></div>
+        <QuotaNote quota={ws.quota} className="mb-3" />
         {blockers.length > 0 && <ul className="mb-3 list-disc pl-5 text-xs text-warn">{blockers.slice(0, 5).map(b => <li key={b}>{b}</li>)}</ul>}
-        <div className="flex flex-wrap gap-2"><Button variant="primary" loading={busy === "gen"} disabled={blockers.length > 0} onClick={() => generate(false)}><Sparkles className="h-4 w-4" />{ws.questions.length ? "Generate missing questions" : "Generate questions"}</Button>
-          {ws.questions.length > 0 && <Button disabled={blockers.length > 0 || busy === "gen"} onClick={() => setConfirmRegen(true)}>Regenerate all unlocked</Button>}</div>
-        {busy === "gen" && <p className="mt-2 text-xs text-muted">Generating from your source material. A full paper can take a minute or two…</p>}<p className="mt-2 text-[11px] text-muted">Locked questions are never overwritten by bulk generation.</p></Card>
+        <div className="flex flex-wrap gap-2"><Button variant="primary" loading={busy === "gen"} disabled={blockers.length > 0 || outOfQuota} onClick={() => generate(false)}><Sparkles className="h-4 w-4" />{ws.questions.length ? "Generate missing questions" : "Generate questions"}</Button>
+          {ws.questions.length > 0 && <Button disabled={blockers.length > 0 || busy === "gen" || outOfQuota} onClick={() => setConfirmRegen(true)}>Regenerate all unlocked</Button>}</div>
+        {busy === "gen" && <p className="mt-2 text-xs text-muted">Generating from your source material. A full paper can take a minute or two…</p>}<p className="mt-2 text-[11px] text-muted">Each Generate or Regenerate counts as one paper towards your daily limit (not counted if nothing is generated). Generated questions are saved to your question bank automatically. Locked questions are never overwritten.</p></Card>
       <Confirm open={confirmRegen} title="Regenerate unlocked questions" text="All unlocked questions will be replaced with new ones. Locked questions are kept. Your edits to unlocked questions will be lost." confirmLabel="Regenerate" onClose={() => setConfirmRegen(false)} onConfirm={() => generate(true)} />
       <Confirm open={!!rowDel} danger title="Remove question type" text="This section has generated questions. Removing it deletes them too." confirmLabel="Remove" onClose={() => setRowDel(null)} onConfirm={() => removeRow(rowDel!)} />
     </div>);

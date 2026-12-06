@@ -10,7 +10,7 @@ export interface PItem {
 export interface PSection { no: number; heading: string; note?: string; marksTotal: number; items: PItem[] }
 export interface PDoc {
   kind: DocKind; setLabel: string; lang: Lang; ui: Record<string, string>; docTitle?: string;
-  header: { school: string; address?: string; logoUrl?: string; examLine: string; stdLine: string; time: string; max: string; date: string; roll: string; set?: string };
+  header: { school: string; address?: string; contact?: string; logoUrl?: string; examLine: string; stdLine: string; time: string; max: string; date: string; roll: string; set?: string };
   instructions: string[]; sections: PSection[]; compact: boolean;
 }
 
@@ -29,6 +29,12 @@ export function answerText(q: Question): string {
   return q.answer;
 }
 
+/** "SUMMER EXAMINATION – FIRST UNIT TEST – 2026–27": season is skipped when the name already contains it. */
+export function examLine(exam: Pick<Exam, "name" | "season" | "academicYear">) {
+  const season = (exam.season ?? "").trim(); const name = exam.name.trim();
+  const parts = [season && !name.toLowerCase().includes(season.toLowerCase()) ? (/exam/i.test(season) ? season : `${season} Examination`) : "", name, exam.academicYear ?? ""];
+  return parts.filter(Boolean).join(" – ").toUpperCase();
+}
 export function buildPaper(exam: Exam, school: SchoolT | null, allQuestions: Question[], setLabel: string, kind: DocKind): PDoc {
   const first = exam.sets[0]; const own = allQuestions.filter(q => q.setLabel === setLabel);
   const independent = exam.setMode === "equivalent" && setLabel !== first && own.length > 0;
@@ -73,7 +79,8 @@ export function buildPaper(exam: Exam, school: SchoolT | null, allQuestions: Que
     docTitle: kind === "key" ? ui.key : kind === "scheme" ? ui.scheme : undefined,
     header: {
       school: [school?.name].filter(Boolean).join(""), address: school?.address, logoUrl: school?.logoUrl,
-      examLine: `${exam.name}${exam.academicYear ? " – " + exam.academicYear : ""}`.toUpperCase(),
+      contact: [school?.contactNo && `Ph: ${school.contactNo}`, school?.email && `Email: ${school.email}`].filter(Boolean).join("  |  ") || undefined,
+      examLine: examLine(exam),
       stdLine: `${ui.std.toUpperCase()} ${exam.standard} – ${exam.subject.toUpperCase()}`,
       time: `${ui.time}: ${exam.durationMin} min`, max: `${ui.max}: ${exam.maxMarks}${exam.printPassing ? `   (${ui.pass}: ${exam.passingMarks})` : ""}`, date: `${ui.date}: ${fmtDate}`, roll: `${ui.roll}: __________`,
       set: exam.sets.length > 1 ? `${ui.set} ${setLabel}` : undefined,

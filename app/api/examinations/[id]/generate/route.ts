@@ -1,5 +1,6 @@
 import { z } from "zod"; import { route, owned, ApiError } from "@/lib/api"; import { Examination, Question, QuestionBank } from "@/models";
 import { notify } from "@/services/notify"; import { checkBlueprint } from "@/lib/blueprint"; import { planSlots, type Slot } from "@/lib/planner"; import { buildGenCtx, toJSON } from "@/services/question/context"; import { generateDrafts } from "@/services/ai/questionService";
+import { consumePaper, quotaStatus } from "@/lib/quota"; import { saveToBank } from "@/services/question/bank"; import { School } from "@/models";
 export const maxDuration = 300;
 const B = z.object({ rowIds: z.array(z.string()).optional(), regenerate: z.boolean().default(false), bankPercent: z.number().min(0).max(100).default(0), avoidRecent: z.boolean().default(false) });
 export const POST = route(async (req, { params, userId }) => {
@@ -10,6 +11,8 @@ export const POST = route(async (req, { params, userId }) => {
   if (!e.source) throw new ApiError(400, "Select an academic source for this examination. Questions are generated from approved source material.");
   if (!chapters.length) throw new ApiError(400, "Select at least one chapter.");
   if (chapters.reduce((s: number, c: any) => s + c.marks, 0) !== e.maxMarks) throw new ApiError(400, "Chapter weightage must add up to the maximum marks.");
+  const refund = await consumePaper(userId);
+  try {
   const ctx = await buildGenCtx(userId, e);
   const plan = planSlots(rows, chapters, { Easy: e.difficultyShares.Easy, Moderate: e.difficultyShares.Moderate, Challenging: e.difficultyShares.Challenging }, e.mode === "advanced" ? { Remember: e.bloomShares.Remember, Understand: e.bloomShares.Understand, Apply: e.bloomShares.Apply, Analyse: e.bloomShares.Analyse, Evaluate: e.bloomShares.Evaluate, Create: e.bloomShares.Create } : undefined);
   const targetRows = rows.map((r: any, i: number) => ({ r, i })).filter(({ r }: any) => !b.rowIds || b.rowIds.includes(r.id));
@@ -17,7 +20,7 @@ export const POST = route(async (req, { params, userId }) => {
   const existing: any[] = await Question.find({ exam: e._id, setLabel: "A" }).lean(); const avoid = existing.map(q => q.text.slice(0, 120));
   let recentIds: any[] = [];
   if (b.avoidRecent) recentIds = (await Examination.find({ owner: userId, standard: e.standard, subject: e.subject, _id: { $ne: e._id }, status: "final" }).sort({ createdAt: -1 }).limit(3).select("_id").lean()).map((x: any) => x._id);
-  let fromBank = 0, generated = 0, failed = 0; const errors: string[] = [];
+  let fromBank = 0, generated = 0, failed = 0; const errors: string[] = []; const fresh: any[] = [];
   for (const { r, i } of targetRows) {
     const kept = existing.filter(q => q.rowId === r.id && (!b.regenerate || q.locked));
     let slots: Slot[] = [...plan[i]];
@@ -39,9 +42,12 @@ export const POST = route(async (req, { params, userId }) => {
     } else rest.push(...slots);
     if (!rest.length) continue;
     const { drafts, errors: errs } = await generateDrafts(ctx, rest, { avoid }); errors.push(...errs);
-    for (const d of drafts) { if (!d) { failed++; continue; } await Question.create({ ...d, owner: userId, exam: e._id, setLabel: "A", order: order++ }); avoid.push(d.text.slice(0, 120)); generated++; }
+    for (const d of drafts) { if (!d) { failed++; continue; } fresh.push(await Question.create({ ...d, owner: userId, exam: e._id, setLabel: "A", order: order++ })); avoid.push(d.text.slice(0, 120)); generated++; }
   }
+  if (!generated && !fromBank) await refund();
+  if (fresh.length) { const school: any = await School.findById(e.school).select("board").lean(); await saveToBank(userId, e, fresh, { recordUsage: false, board: school?.board }).catch(x => console.error("[bank]", x)); }
   await notify(userId, "Questions generated", `${e.name}: ${generated} generated${fromBank ? `, ${fromBank} from bank` : ""}${failed ? `, ${failed} failed` : ""}`, `/exams/${e._id}`);
   const questions = await Question.find({ exam: e._id, owner: userId }).sort({ order: 1 }).lean();
-  return { generated, fromBank, failed, errors: errors.slice(0, 5), noSourceText: !ctx.source?.hasText, questions: toJSON({ questions }).questions };
+  return { generated, fromBank, failed, savedToBank: fresh.length, errors: errors.slice(0, 5), noSourceText: !ctx.source?.hasText, questions: toJSON({ questions }).questions, quota: await quotaStatus(userId) };
+  } catch (x) { await refund(); throw x; }
 }, { rate: { name: "generate", max: 20, windowMs: 3600_000 } });
