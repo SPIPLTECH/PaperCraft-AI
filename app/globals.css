@@ -1,5 +1,15 @@
 @tailwind base; @tailwind components; @tailwind utilities;
-html,body{background:#F6F8FA;color:#17202C}
-body{font-family:Inter,Geist,ui-sans-serif,system-ui,"Segoe UI","Nirmala UI",sans-serif;-webkit-font-smoothing:antialiased}
-:focus-visible{outline:2px solid #315E91;outline-offset:2px}
+html,body{background:#F5F5F5;color:#242424}
+body{font-family:"Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue","Nirmala UI",sans-serif;font-size:14px;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid #0F6CBD;outline-offset:1px;border-radius:4px}
+::selection{background:#CFE4FA}
 .paper{font-family:"Nirmala UI","Noto Sans","Segoe UI",serif}
+/* Fluent-style thin scrollbars */
+*{scrollbar-width:thin;scrollbar-color:#C7C7C7 transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-thumb{background:#C7C7C7;border-radius:8px;border:3px solid transparent;background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background:#999;background-clip:content-box;border:3px solid transparent}
+/* native select chevron */
+select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23616161' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;padding-right:28px !important}
+/* Sign-in backdrop, in the spirit of the Microsoft account page */
+.auth-bg{background:radial-gradient(1200px 600px at 10% 0%,#DCEBFB 0%,transparent 60%),radial-gradient(900px 600px at 100% 100%,#E8E3F8 0%,transparent 55%),#F3F6FA}
