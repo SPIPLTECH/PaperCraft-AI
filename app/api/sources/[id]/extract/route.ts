@@ -15,8 +15,21 @@ async function repairText(s: any, text: string): Promise<string> {
   } catch (e) { console.error("[source repair]", (e as Error).message); return text; }
 }
 
+/** A failed upload is read again from its stored file, so the teacher can retry without uploading it again. */
+async function rereadFailed(s: any) {
+  const buf = s.fileUrl ? await fetchBytes(s.fileUrl) : null;
+  if (!buf) throw new ApiError(400, "The original file is no longer available. Delete this source and upload the file again.");
+  try {
+    const { pages, pageCount } = await extractText(buf, sniff(buf, s.mime), s.language ?? "english"); const chunks = chunkPages(pages);
+    if (!chunks.length) throw new Error("No readable text was found in this file.");
+    await SourceChunk.deleteMany({ source: s._id }); await SourceChunk.insertMany(chunks.map(c => ({ ...c, source: s._id, owner: s.owner })));
+    s.pageCount = pageCount; s.charCount = pages.reduce((n, p) => n + p.text.length, 0); s.status = "extracted"; s.error = undefined; await s.save();
+  } catch (e) { s.error = (e as Error).message; await s.save(); throw new ApiError(422, s.error); }
+}
+
 export const POST = route(async (_r, { params, userId }) => {
   const s: any = await owned(AcademicSource, params.id, userId);
+  if (s.status === "failed") await rereadFailed(s);
   if (s.status !== "extracted") throw new ApiError(400, "This source has no extracted text");
   const chunks = await SourceChunk.find({ source: s._id }).sort({ i: 1 }).select("text").lean();
   if (!chunks.length) throw new ApiError(400, "This source has no text. Add chapters manually.");
