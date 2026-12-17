@@ -8,23 +8,38 @@ import type { Slot } from "@/lib/planner"; import { fitMarking } from "@/lib/pap
 export interface Draft { rowId: string; type: string; text: string; options: string[]; pairs: { left: string; right: string }[]; answer: string; altAnswers: string[]; explanation: string; marking: { step: string; marks: number }[]; marks: number; difficulty: string; bloom: string; chapter: string; topic: string; sourceRef: { document: string; page?: number } | null }
 export interface GenCtx { userId: string; standard: string; subject: string; board: string; language: Lang; source: { _id: string; title: string; hasText: boolean } | null; topicsByChapter: Record<string, string[]>; outcomesByChapter?: Record<string, string[]>; competency?: boolean }
 
-const GenQ = z.object({
-  slot: z.coerce.number(), question: z.string().min(2), options: z.array(z.string()).nullish(), pairs: z.array(z.object({ left: z.string(), right: z.string() })).nullish(),
-  answer: z.union([z.string(), z.number()]).transform(String).default(""), altAnswers: z.array(z.string()).nullish(), explanation: z.string().nullish(),
-  marking: z.array(z.object({ step: z.string(), marks: z.coerce.number() })).nullish(), topic: z.string().nullish(), bloom: z.string().nullish(), sourceChunk: z.number().nullish(),
+// Lenient per-item schema: models often return booleans for True/False, numbers as strings, or option objects.
+const str = z.union([z.string(), z.number(), z.boolean()]).transform(v => (typeof v === "boolean" ? (v ? "True" : "False") : String(v)));
+const strList = z.array(z.union([str, z.object({ text: str }).transform(o => o.text)])).nullish().catch(null);
+export const GenQ = z.object({
+  slot: z.coerce.number(), question: str.pipe(z.string().min(2)), options: strList, pairs: z.array(z.object({ left: str, right: str })).nullish().catch(null),
+  answer: str.default(""), altAnswers: strList, explanation: str.nullish().catch(null),
+  marking: z.array(z.object({ step: str, marks: z.union([z.number(), z.string()]).transform(v => parseFloat(String(v)) || 0) })).nullish().catch(null), topic: str.nullish().catch(null), bloom: str.nullish().catch(null), sourceChunk: z.coerce.number().nullish().catch(null),
 });
-const GenOut = z.object({ questions: z.array(GenQ) });
+// Items are validated one by one, so a single malformed question no longer discards the whole batch.
+const GenOut = z.object({ questions: z.array(z.unknown()) });
 type G = z.infer<typeof GenQ>;
 
+const norm = (x: string) => x.toLowerCase().replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+/** Finds the option the model meant: exact text, a letter ("b", "(B)", "Option B"), or "b) text". */
+export function matchOption(options: string[], answer: string): string | undefined {
+  const a = answer.trim(); const exact = options.find(o => norm(o) === norm(a)); if (exact) return exact;
+  const letter = /^(?:option\s*)?\(?([a-d])\)?[).:\s-]*(.*)$/i.exec(a);
+  if (letter) { const byText = letter[2] && options.find(o => norm(o) === norm(letter[2])); if (byText) return byText; if (!letter[2] || letter[2].length < 2) return options[letter[1].toLowerCase().charCodeAt(0) - 97]; }
+  const stripped = options.map(o => o.replace(/^\(?[a-d][).]\s*/i, "")); const k = stripped.findIndex(o => norm(o) === norm(a.replace(/^\(?[a-d][).]\s*/i, "")));
+  if (k >= 0) return options[k];
+  const loose = options.filter(o => norm(a).includes(norm(o)) || norm(o).includes(norm(a))); return loose.length === 1 ? loose[0] : undefined;
+}
+
 function normalize(slot: Slot, g: G, hits: Map<number, Hit>, ctx: GenCtx): Draft {
-  const t = qtype(slot.type); const options = (g.options ?? []).map(o => o.trim()).filter(Boolean); let answer = g.answer.trim();
+  const t = qtype(slot.type); const options = (g.options ?? []).map(o => o.trim().replace(/^\(?[a-dA-D][).]\s+/, "")).filter(Boolean); let answer = g.answer.trim();
   if (t.options) {
     if (options.length < 3) throw new Error("options missing");
-    const m = /^\(?([A-Da-d])[).]?$/.exec(answer); if (m) answer = options[m[1].toUpperCase().charCodeAt(0) - 65] ?? answer;
-    const hit = options.find(o => o.toLowerCase() === answer.toLowerCase()); if (!hit) throw new Error("answer not in options"); answer = hit;
+    const hit = matchOption(options, answer); if (!hit) throw new Error("answer not in options"); answer = hit;
   }
   const pairs = (g.pairs ?? []).filter(p => p.left && p.right);
   if (slot.type === "MATCH" && pairs.length < 3) throw new Error("pairs missing");
+  if (slot.type === "TF") { const v = answer.toLowerCase(); if (/^(true|t|yes|correct|बरोबर|सत्य|सही)\b/.test(v)) answer = "True"; else if (/^(false|f|no|incorrect|wrong|चूक|असत्य|गलत)\b/.test(v)) answer = "False"; }
   if (!answer && slot.type !== "MATCH") throw new Error("answer missing");
   const marking = t.objective || slot.marks < 2 ? [] : fitMarking(g.marking ?? [], slot.marks, answer);
   const hit = g.sourceChunk != null ? hits.get(g.sourceChunk) : undefined;
@@ -35,37 +50,48 @@ function normalize(slot: Slot, g: G, hits: Map<number, Hit>, ctx: GenCtx): Draft
   };
 }
 
-/** Generates one draft per slot (null where generation failed). Source passages are retrieved per chapter; page references come only from retrieved passages the model cites. */
+/**
+ * Generates one draft per slot (null only where every attempt failed). Source passages are retrieved per chapter;
+ * page references come only from retrieved passages the model cites. Missing slots are retried in progressively smaller batches.
+ */
 export async function generateDrafts(ctx: GenCtx, slots: Slot[], o: { avoid?: string[]; instruction?: string } = {}): Promise<{ drafts: (Draft | null)[]; errors: string[] }> {
   const drafts: (Draft | null)[] = new Array(slots.length).fill(null); const errors: string[] = [];
-  const BATCH = 8;
-  for (let start = 0; start < slots.length; start += BATCH) {
-    const idxs = slots.slice(start, start + BATCH).map((_, k) => start + k);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const todo = idxs.filter(i => !drafts[i]); if (!todo.length) break;
+  const avoid = [...(o.avoid ?? [])];
+  // Long answers need more output, so batch fewer of them per request to avoid truncated JSON.
+  const size = (i: number) => (slots[i].marks >= 4 ? 3 : slots[i].marks >= 2 ? 5 : 8);
+  const ATTEMPTS = 4;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const missing = slots.map((_, i) => i).filter(i => !drafts[i]); if (!missing.length) break;
+    const shrink = attempt >= 2 ? 2 : 1; // later attempts ask for fewer questions at a time
+    for (let start = 0; start < missing.length;) {
+      const n = Math.max(1, Math.floor(size(missing[start]) / shrink)); const todo = missing.slice(start, start + n); start += n;
       const hits = new Map<number, Hit>(); const context: { id: number; chapter: string; text: string }[] = []; let cid = 1;
       if (ctx.source?.hasText) for (const ch of [...new Set(todo.map(i => slots[i].chapter))]) {
-        const found = await retrieve(ctx.source._id, [ch, ...(ctx.topicsByChapter[ch] ?? [])].join(" "), 3);
+        const found = await retrieve(ctx.source._id, [ch, ...(ctx.topicsByChapter[ch] ?? [])].join(" "), 3).catch(() => []);
         for (const h of found) { hits.set(cid, h); context.push({ id: cid, chapter: ch, text: h.text.slice(0, 900) }); cid++; }
       }
-      const sp: SlotP[] = todo.map((i, n) => ({ n: n + 1, type: slots[i].type, marks: slots[i].marks, chapter: slots[i].chapter, difficulty: slots[i].difficulty, topics: ctx.topicsByChapter[slots[i].chapter] ?? [], bloom: slots[i].bloom, outcomes: ctx.outcomesByChapter?.[slots[i].chapter] }));
+      const sp: SlotP[] = todo.map((i, k) => ({ n: k + 1, type: slots[i].type, marks: slots[i].marks, chapter: slots[i].chapter, difficulty: slots[i].difficulty, topics: ctx.topicsByChapter[slots[i].chapter] ?? [], bloom: slots[i].bloom, outcomes: ctx.outcomesByChapter?.[slots[i].chapter] }));
       try {
-        const out = await ai(ctx.userId, "question_generation", { system: SYSTEM_TEACHER(ctx.board), prompt: questionPrompt({ standard: ctx.standard, subject: ctx.subject, language: ctx.language, slots: sp, context, avoid: o.avoid ?? [], instruction: o.instruction, competency: ctx.competency }), schema: GenOut });
-        for (const g of out.questions) { const i = todo[g.slot - 1]; if (i === undefined || drafts[i]) continue; try { drafts[i] = normalize(slots[i], g, hits, ctx); } catch (e) { errors.push(`slot ${g.slot}: ${(e as Error).message}`); } }
-      } catch (e) { errors.push((e as Error).message); if (/not configured|Groq error 4/.test((e as Error).message)) throw e; }
+        const out = await ai(ctx.userId, "question_generation", { system: SYSTEM_TEACHER(ctx.board), prompt: questionPrompt({ standard: ctx.standard, subject: ctx.subject, language: ctx.language, slots: sp, context, avoid: avoid.slice(-40), instruction: o.instruction, competency: ctx.competency }), schema: GenOut });
+        const items = out.questions.map(x => GenQ.safeParse(x)).filter(r => r.success).map(r => r.data as G);
+        // Fall back to position when the model numbers slots wrongly.
+        const bySlot = new Map<number, G>(); items.forEach(g => { if (g.slot >= 1 && g.slot <= todo.length && !bySlot.has(g.slot)) bySlot.set(g.slot, g); });
+        if (bySlot.size < items.length && items.length === todo.length) items.forEach((g, k) => bySlot.set(k + 1, g));
+        for (const [n2, g] of bySlot) { const i = todo[n2 - 1]; if (i === undefined || drafts[i]) continue; try { drafts[i] = normalize(slots[i], g, hits, ctx); avoid.push(drafts[i]!.text.slice(0, 120)); } catch (e) { errors.push(`${slots[i].type} question: ${(e as Error).message}`); } }
+      } catch (e) { errors.push((e as Error).message); if (/not configured|Groq error 4(?!29)/.test((e as Error).message)) throw e; }
     }
   }
   return { drafts, errors };
 }
 
-const AnsOut = z.object({ answer: z.union([z.string(), z.number()]).transform(String), altAnswers: z.array(z.string()).nullish(), explanation: z.string().nullish(), marking: z.array(z.object({ step: z.string(), marks: z.coerce.number() })).nullish() });
+const AnsOut = z.object({ answer: str, altAnswers: z.array(z.string()).nullish(), explanation: z.string().nullish(), marking: z.array(z.object({ step: z.string(), marks: z.coerce.number() })).nullish() });
 /** AI-assisted answer + marking scheme for an existing (possibly teacher-edited) question. */
 export async function generateAnswer(ctx: GenCtx, q: { type: string; text: string; options: string[]; marks: number; chapter: string }) {
   let context = "";
   if (ctx.source?.hasText) context = (await retrieve(ctx.source._id, q.chapter + " " + q.text, 3)).map(h => h.text.slice(0, 800)).join("\n---\n");
   const o = await ai(ctx.userId, "answer_generation", { system: SYSTEM_TEACHER(ctx.board), prompt: answerPrompt({ ...q, language: ctx.language, subject: ctx.subject, standard: ctx.standard }, context), schema: AnsOut });
   let answer = o.answer.trim();
-  if (q.options.length) { const hit = q.options.find(x => x.toLowerCase() === answer.toLowerCase()); if (!hit) throw new Error("AI answer did not match an option"); answer = hit; }
+  if (q.options.length) { const hit = matchOption(q.options, answer); if (!hit) throw new Error("AI answer did not match an option"); answer = hit; }
   const marking = q.marks < 2 || qtype(q.type).objective ? [] : fitMarking(o.marking ?? [], q.marks, answer);
   return { answer, altAnswers: o.altAnswers ?? [], explanation: o.explanation ?? "", marking };
 }
