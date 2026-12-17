@@ -65,7 +65,7 @@ export default function QuestionsPanel({ ws }: { ws: WS }) {
           {form.locked && <p className="rounded bg-blue-50 p-2 text-xs text-accent sm:col-span-4">This question is locked. Saving your edit will unlock it.</p>}
           <Field label="Question" className="sm:col-span-4"><Textarea className="min-h-[90px]" value={form.text} onChange={x => f("text", x.target.value)} /></Field>
           <Field label="Type"><Select value={form.type} onChange={x => f("type", x.target.value)}>{QTYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
-          <Field label="Marks"><Input type="number" min={0.5} step={0.5} value={form.marks} onChange={x => f("marks", x.target.value)} /></Field>
+          <Field label="Marks" hint="Set in the blueprint"><Input type="number" readOnly disabled value={ws.exam.rows.find(r => r.id === form.rowId)?.marksEach ?? form.marks} /></Field>
           <Field label="Difficulty"><Select value={form.difficulty} onChange={x => f("difficulty", x.target.value)}>{DIFFICULTIES.map(d => <option key={d}>{d}</option>)}</Select></Field>
           <Field label="Bloom's level"><Select value={form.bloom} onChange={x => f("bloom", x.target.value)}>{BLOOMS.map(d => <option key={d}>{d}</option>)}</Select></Field>
           <Field label="Chapter" className="sm:col-span-2"><Select value={form.chapter} onChange={x => f("chapter", x.target.value)}><option value="">–</option>{chapters.map(c => <option key={c}>{c}</option>)}</Select></Field><Field label="Topic" className="sm:col-span-2"><Input value={form.topic ?? ""} onChange={x => f("topic", x.target.value)} /></Field>

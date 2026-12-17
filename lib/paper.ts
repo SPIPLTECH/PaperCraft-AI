@@ -67,7 +67,8 @@ export function buildPaper(exam: Exam, school: SchoolT | null, allQuestions: Que
   const sections: PSection[] = [];
   let secNo = 0;
   for (const row of exam.rows) {
-    let qs = questions.filter(q => q.rowId === row.id).sort((a, b) => a.order - b.order);
+    // The blueprint row decides the marks; stored question marks can lag behind a later blueprint edit.
+    let qs = questions.filter(q => q.rowId === row.id).sort((a, b) => a.order - b.order).map(q => (q.marks === row.marksEach ? q : { ...q, marks: row.marksEach }));
     if (!qs.length) continue;
     if (setLabel !== first && !independent) {
       if (row.orAlternatives) { const pairs: Question[][] = []; for (let i = 0; i < qs.length; i += 2) pairs.push(qs.slice(i, i + 2)); qs = shuffle(pairs, exam._id + setLabel + row.id).flat(); }

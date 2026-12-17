@@ -15,7 +15,7 @@ export default function Sources() {
       else { const fd = new FormData(); Object.entries(f).forEach(([k, v]) => fd.append(k, v)); fd.append("file", file!); r = await api("/api/sources", { body: fd }); }
       setOpen(false); setFile(null);
       if (r.source.status === "failed") toast(r.source.error, "error");
-      else if (!manual) { toast("Text extracted. Identifying chapters…", "info"); setBusy("extract"); try { const d = await api(`/api/sources/${r.source._id}/extract`, { method: "POST", body: {} }); setReady(d.source); toast("Source is ready. You can create a question paper from it now."); } catch (e) { toast(`Chapter detection failed: ${(e as Error).message}. You can add chapters manually.`, "error"); } }
+      else if (!manual) { toast("Text extracted. Identifying chapters…", "info"); setBusy("extract"); try { const d = await api(`/api/sources/${r.source._id}/extract`, { method: "POST", body: {} }); setReady(d.source); load(); toast("Source is ready. You can create a question paper from it now."); } catch (e) { toast(`Chapter detection failed: ${(e as Error).message}. You can add chapters manually.`, "error"); } }
       else toast("Source created. Add chapters manually.");
       load();
     } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(""); }
