@@ -11,7 +11,7 @@ export const GET = route(async (req, { userId }) => {
 export const POST = route(async (req, { userId }) => {
   const max = Number(process.env.MAX_UPLOAD_MB ?? 15) * 1024 * 1024;
   if (req.headers.get("content-type")?.includes("application/json")) {
-    const b = Meta.parse(await req.json()); return { source: await AcademicSource.create({ ...b, owner: userId, kind: "manual", status: "extracted", chapters: [] }) };
+    const b = Meta.parse(await req.json()); return { source: await AcademicSource.create({ ...b, owner: userId, kind: "manual", status: "extracted", chapters: [], approved: true }) };
   }
   const fd = await req.formData(); const f = fd.get("file"); if (!(f instanceof File)) throw new ApiError(400, "Choose a file to upload");
   if (f.size > max) throw new ApiError(400, `File is larger than ${max / 1024 / 1024} MB`);
@@ -19,7 +19,7 @@ export const POST = route(async (req, { userId }) => {
   const buf = Buffer.from(await f.arrayBuffer());
   let kind; try { kind = sniff(buf, f.type); } catch (e) { throw new ApiError(400, (e as Error).message); }
   const stored = await saveFile(buf, f.name, f.type);
-  const doc: any = await AcademicSource.create({ ...meta, owner: userId, fileName: f.name.slice(0, 200), mime: f.type, fileKey: stored.key, fileUrl: stored.url, status: "uploaded" });
+  const doc: any = await AcademicSource.create({ ...meta, owner: userId, fileName: f.name.slice(0, 200), mime: f.type, fileKey: stored.key, fileUrl: stored.url, status: "uploaded", approved: true });
   try {
     const { pages, pageCount } = await extractText(buf, kind, meta.language);
     const chunks = chunkPages(pages); if (!chunks.length) throw new Error("No readable text was found in this file.");

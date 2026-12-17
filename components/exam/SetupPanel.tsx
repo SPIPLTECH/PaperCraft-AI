@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react"; import { Save, Wand2 } from "lucide-react";
 import { api, cx } from "@/lib/client"; import { LANGS } from "@/lib/constants"; import { autoWeightage } from "@/lib/blueprint"; import type { SourceT } from "@/types";
-import { Badge, Button, Field, Input, Modal, Select, Textarea, useToast } from "@/components/ui"; import SeasonField from "./SeasonField"; import { useShell } from "@/components/AppShell"; import type { WS } from "./ctx";
+import { Badge, Button, Field, Input, Modal, Select, Textarea, useToast } from "@/components/ui"; import ExamNameField from "./ExamNameField"; import SeasonField from "./SeasonField"; import { useShell } from "@/components/AppShell"; import type { WS } from "./ctx";
 export default function SetupPanel({ ws }: { ws: WS }) {
   const { exam: e, patch } = ws; const { schools } = useShell(); const toast = useToast(); const [sources, setSources] = useState<SourceT[]>([]); const [templates, setTemplates] = useState<any[]>([]);
   useEffect(() => { api(`/api/templates?school=${e.school}`).then(d => setTemplates(d.templates)).catch(() => {}); }, [e.school]); // eslint-disable-line
@@ -25,7 +25,7 @@ export default function SetupPanel({ ws }: { ws: WS }) {
     <div className="space-y-5">
       <section className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Examination</h3>
         {templates.length > 0 && <Field label="Saved rules"><Select value="" onChange={x => applyTemplate(x.target.value)}><option value="">Apply saved rules…</option>{templates.map(t => <option key={t._id} value={t._id}>{t.name}{t.standard ? ` · Std ${t.standard}` : ""}</option>)}</Select></Field>}
-        <Field label="Examination name"><Input value={e.name} onChange={x => patch({ name: x.target.value })} /></Field>
+        <ExamNameField value={e.name} onChange={v => patch({ name: v })} />
         <SeasonField key={e._id} value={e.season ?? ""} onChange={v => patch({ season: v })} />
         <Field label="School"><Select value={e.school} onChange={x => patch({ school: x.target.value })}>{schools.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}</Select></Field>
         <div className="grid grid-cols-2 gap-3"><Field label="Standard"><Input value={e.standard} onChange={x => patch({ standard: x.target.value })} /></Field><Field label="Subject"><Input value={e.subject} onChange={x => patch({ subject: x.target.value })} /></Field>
@@ -49,8 +49,7 @@ export default function SetupPanel({ ws }: { ws: WS }) {
         {e.sets.length > 1 && <p className="text-[11px] text-muted">{e.setMode === "equivalent" ? "Each extra set gets different questions with the same sections, marks, chapters and difficulty. Generate them from the Questions tab." : "Sets contain the same questions in a different order, with a separate answer key per set."}</p>}
       </section>
       <section className="space-y-3"><h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Syllabus scope</h3>
-        <Field label="Academic source" hint="Questions are generated from this source's approved chapters."><Select value={e.source ?? ""} onChange={x => changeSource(x.target.value)}><option value="">Select a source…</option>{sources.map(s => <option key={s._id} value={s._id}>{s.title}{s.approved ? "" : " (not approved)"}</option>)}</Select></Field>
-        {ws.source && !ws.source.approved && <p className="text-xs text-warn">This source&apos;s chapters have not been approved yet. Review and approve them under Academic Sources.</p>}
+        <Field label="Academic source" hint="Questions are generated from this source's chapters."><Select value={e.source ?? ""} onChange={x => changeSource(x.target.value)}><option value="">Select a source…</option>{sources.map(s => <option key={s._id} value={s._id}>{s.title}{s.chapters?.length ? ` (${s.chapters.length} chapters)` : ""}</option>)}</Select></Field>
         {e.chapters.length > 0 && <>
           <div className="flex gap-1 rounded-md bg-canvas p-1 text-xs">{([["all", "Entire syllabus"], ["chapters", "Selected chapters"], ["topics", "Selected topics"]] as const).map(([v, l]) => <button key={v} onClick={() => setScope(v)} className={cx("flex-1 rounded px-2 py-1.5", e.scope === v ? "bg-white font-medium text-navy shadow-card" : "text-slate2")}>{l}</button>)}</div>
           <div className="flex items-center justify-between"><span className="text-xs font-medium text-slate2">Chapter weightage</span><div className="flex items-center gap-2"><Badge tone={sum === e.maxMarks ? "ok" : "danger"}>{sum} / {e.maxMarks} marks</Badge><Button size="sm" onClick={dist}><Wand2 className="h-3 w-3" />Distribute equally</Button></div></div>

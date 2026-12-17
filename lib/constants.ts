@@ -4,6 +4,7 @@ export const LANGS: { value: Lang; label: string }[] = [
 ];
 /** Examination season presets; anything else is stored as a custom name. */
 export const SEASONS = ["Summer", "Winter", "First Term", "Second Term", "Annual"];
+export const EXAM_NAMES = ["Unit Test 1", "Unit Test 2", "Class Test", "First Semester Examination", "Second Semester Examination", "Mid-Term Examination", "Preliminary Examination", "Annual Examination"];
 export const BOARDS = ["Maharashtra State Board", "CBSE", "ICSE", "Other"];
 export const DIFFICULTIES = ["Easy", "Moderate", "Challenging"] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];

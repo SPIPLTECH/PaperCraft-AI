@@ -8,7 +8,7 @@ export const POST = route(async (req, { params, userId }) => {
   const rows = e.rows.map((r: any) => ({ id: r.id, type: r.type, label: r.label, count: r.count, attempt: r.attempt, marksEach: r.marksEach, orAlternatives: r.orAlternatives }));
   const bp = checkBlueprint(rows, e.maxMarks, e.passingMarks); if (!bp.valid) throw new ApiError(400, `Fix the blueprint first: ${bp.errors[0]}`);
   const chapters = e.chapters.filter((c: any) => c.selected).map((c: any) => ({ name: c.name, marks: c.marks }));
-  if (!e.source) throw new ApiError(400, "Select an academic source for this examination. Questions are generated from approved source material.");
+  if (!e.source) throw new ApiError(400, "Select an academic source for this examination. Questions are generated from your uploaded source material.");
   if (!chapters.length) throw new ApiError(400, "Select at least one chapter.");
   if (chapters.reduce((s: number, c: any) => s + c.marks, 0) !== e.maxMarks) throw new ApiError(400, "Chapter weightage must add up to the maximum marks.");
   const refund = await consumePaper(userId);

@@ -25,7 +25,7 @@ export const AcademicSource = M("AcademicSource", S({
   board: String, standard: String, subject: String, language: { type: String, default: "english" },
   fileName: String, mime: String, fileKey: String, fileUrl: String, pageCount: Number, charCount: Number,
   status: { type: String, enum: ["uploaded", "extracted", "failed"], default: "uploaded" }, error: String,
-  chapters: [ChapterS], approved: { type: Boolean, default: false },
+  chapters: [ChapterS], approved: { type: Boolean, default: true },
 }, T));
 
 export const SourceChunk = M("SourceChunk", (() => {

@@ -5,7 +5,7 @@ export const POST = route(async (_r, { params, userId }) => {
   if (s.status !== "extracted") throw new ApiError(400, "This source has no extracted text");
   const chunks = await SourceChunk.find({ source: s._id }).sort({ i: 1 }).select("text").lean();
   if (!chunks.length) throw new ApiError(400, "This source has no text. Add chapters manually.");
-  s.chapters = await extractChapters(userId, chunks.map((c: any) => c.text).join("\n"), s.board ?? "school", s.kind); s.approved = false; await s.save();
-  await notify(userId, "Chapters identified", `${s.title}: ${s.chapters.length} chapters ready for review`, `/sources/${s._id}`);
+  s.chapters = await extractChapters(userId, chunks.map((c: any) => c.text).join("\n"), s.board ?? "school", s.kind); s.approved = true; await s.save();
+  await notify(userId, "Chapters identified", `${s.title}: ${s.chapters.length} chapters ready to use`, `/sources/${s._id}`);
   return { source: s };
 }, { rate: { name: "extract", max: 30, windowMs: 3600_000 } });
