@@ -19,6 +19,29 @@ function rng(seed: string) { let a = hash(seed); return () => { a |= 0; a = (a +
 export function shuffle<T>(arr: T[], seed: string): T[] { const r = rng(seed), a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const letter = (i: number) => String.fromCharCode(97 + i);
 
+/**
+ * Step-wise marking that always sums exactly to `marks` (in half-mark units).
+ * AI steps that do not add up are rescaled instead of being dropped; with no steps, the model answer's points become the steps.
+ */
+export function fitMarking(steps: { step: string; marks: number }[] | undefined, marks: number, answer = ""): { step: string; marks: number }[] {
+  const half = (n: number) => Math.round(n * 2) / 2;
+  let s = (steps ?? []).filter(x => x.step?.trim() && x.marks > 0).map(x => ({ step: x.step.trim(), marks: x.marks }));
+  if (!s.length) {
+    const pts = answer.split(/\n+|(?<=[.;।])\s+(?=\S)/).map(x => x.replace(/^\s*(?:[-•*]|\(?[0-9ivx]+[).])\s*/i, "").trim()).filter(x => x.length > 2);
+    const n = Math.max(1, Math.min(pts.length, Math.round(marks * 2)));
+    if (n === 1) return [{ step: pts.length ? "Correct and complete answer" : "Correct answer", marks }];
+    // group the points into n steps so long answers do not explode into dozens of steps
+    const per = Math.ceil(pts.length / n); s = [];
+    for (let i = 0; i < pts.length; i += per) s.push({ step: pts.slice(i, i + per).join(" ").slice(0, 160), marks: 1 });
+  }
+  const total = s.reduce((a, x) => a + x.marks, 0); if (Math.abs(total - marks) < 1e-6) return s;
+  const scaled = s.map(x => ({ ...x, marks: Math.max(0.5, half((x.marks / total) * marks)) }));
+  let diff = half(marks - scaled.reduce((a, x) => a + x.marks, 0));
+  for (let i = scaled.length - 1; diff !== 0 && i >= 0; i--) { const take = diff > 0 ? diff : Math.max(diff, 0.5 - scaled[i].marks); scaled[i].marks = half(scaled[i].marks + take); diff = half(diff - take); }
+  const out = scaled.filter(x => x.marks > 0);
+  return Math.abs(out.reduce((a, x) => a + x.marks, 0) - marks) < 1e-6 ? out : [{ step: "Correct and complete answer", marks }];
+}
+
 export function matchLayout(q: Question) {
   const idx = shuffle(q.pairs.map((_, i) => i), q._id + "m");
   return { a: q.pairs.map(p => p.left), b: idx.map(i => q.pairs[i].right), key: q.pairs.map((_, i) => `${i + 1}-${letter(idx.indexOf(i))}`).join(", ") };
@@ -65,8 +88,8 @@ export function buildPaper(exam: Exam, school: SchoolT | null, allQuestions: Que
           if (q.type === "MATCH" && q.pairs.length) { const m = matchLayout(q); base.pairs = { a: m.a, b: m.b }; }
           if (q.type === "MATCH") base.showMarks = false;
         } else {
-          base.answer = answerText(q);
-          if (kind === "scheme") { base.altAnswers = q.altAnswers; base.steps = q.marking; base.explanation = q.explanation; }
+          base.answer = answerText(q); base.showMarks = true;
+          if (kind === "scheme") { base.altAnswers = q.altAnswers; base.steps = !t.objective && q.marks >= 2 ? fitMarking(q.marking, q.marks, q.answer) : undefined; base.explanation = q.explanation; }
         }
         return base;
       }),

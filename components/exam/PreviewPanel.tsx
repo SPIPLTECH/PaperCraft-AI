@@ -20,10 +20,11 @@ function PaperView({ d }: { d: PDoc }) {
           <div className="mt-1.5 flex gap-2 pl-3"><span className="w-5 shrink-0">{it.no}.</span><div className="min-w-0 flex-1"><div className={d.kind === "paper" ? "" : "text-[12px] text-neutral-600"}>{it.text}</div>
             {it.options && <div className={cx("mt-0.5", it.options.every(o => o.length < 24) ? "flex flex-wrap gap-x-6" : "space-y-0.5 pl-3")}>{it.options.map((o, i) => <div key={i}>{String.fromCharCode(97 + i)}) {o}</div>)}</div>}
             {it.pairs && <div className="mt-0.5 grid grid-cols-2 gap-x-6 pl-3">{Array.from({ length: Math.max(it.pairs.a.length, it.pairs.b.length) }).map((_, i) => <div key={i} className="contents"><div>{it.pairs!.a[i] ? `${i + 1}) ${it.pairs!.a[i]}` : ""}</div><div>{it.pairs!.b[i] ? `${String.fromCharCode(97 + i)}) ${it.pairs!.b[i]}` : ""}</div></div>)}</div>}
-            {d.kind !== "paper" && <div className="mt-0.5 font-bold">{it.answer}{it.altAnswers?.length ? <span className="font-normal text-neutral-600"> / {it.altAnswers.join(" / ")}</span> : null}</div>}
+            {d.kind !== "paper" && <div className="mt-0.5 whitespace-pre-line font-bold">{it.answer}{it.altAnswers?.length ? <span className="font-normal text-neutral-600"> / {it.altAnswers.join(" / ")}</span> : null}</div>}
             {d.kind === "scheme" && it.steps && it.steps.length > 0 && <div className="mt-0.5 pl-3 text-[12px]">{it.steps.map((st, i) => <div key={i} className="flex justify-between"><span>• {st.step}</span><span>{st.marks}</span></div>)}<div className="text-right font-bold">{d.ui.total}: {it.marks}</div></div>}
+            {d.kind === "scheme" && it.explanation && <div className="mt-0.5 pl-3 text-[11px] italic text-neutral-600">{it.explanation}</div>}
             {it.space && <div className="mt-1">{Array.from({ length: Math.min(6, Math.max(2, Math.round(it.marks * 1.5))) }).map((_, i) => <div key={i} className="h-5 border-b border-dotted border-neutral-400" />)}</div>}</div>
-            {it.showMarks && d.kind === "paper" && <span className="shrink-0">({it.marks})</span>}</div></div>)}</div>)}
+            {it.showMarks && <span className={cx("shrink-0", d.kind !== "paper" && "font-semibold")}>({it.marks})</span>}</div></div>)}</div>)}
     </div>);
 }
 
@@ -34,10 +35,10 @@ export default function PreviewPanel({ ws, initialDoc }: { ws: WS; initialDoc: D
   const tabs: [DocKind, string][] = [["paper", "Question paper"], ["key", "Answer key"], ["scheme", "Marking scheme"]];
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex gap-1 rounded-md bg-canvas p-1 text-xs">{tabs.map(([v, l]) => <button key={v} onClick={() => setDoc(v)} className={cx("rounded px-3 py-1.5", doc === v ? "bg-white font-medium text-navy shadow-card" : "text-slate2")}>{l}</button>)}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div role="tablist" className="flex gap-1">{tabs.map(([v, l]) => <button key={v} role="tab" aria-selected={doc === v} onClick={() => setDoc(v)} className={cx("relative px-2.5 py-1.5 text-sm transition-colors", doc === v ? "font-semibold text-ink after:absolute after:inset-x-2.5 after:-bottom-0.5 after:h-[3px] after:rounded-full after:bg-brand" : "text-slate2 hover:text-ink")}>{l}</button>)}</div>
         <div className="flex items-center gap-2">{e.sets.length > 1 && <select aria-label="Paper set" value={cur} onChange={x => setSet(x.target.value)} className="h-8 rounded-md border border-line bg-white px-2 text-xs">{e.sets.map(s => <option key={s} value={s}>Set {s}</option>)}</select>}
           <a href={url("pdf")} aria-disabled={!ws.questions.length} className={cx(!ws.questions.length && "pointer-events-none opacity-50")}><Button size="sm" variant="primary"><Download className="h-3.5 w-3.5" />PDF</Button></a>
           <a href={url("docx")} aria-disabled={!ws.questions.length} className={cx(!ws.questions.length && "pointer-events-none opacity-50")}><Button size="sm"><Download className="h-3.5 w-3.5" />Word</Button></a></div></div>
-      {!ws.questions.length ? <Empty icon={<FileText className="h-8 w-8" />} title="Nothing to preview yet" text="The live A4 preview appears here as soon as questions exist." /> : <><div className="overflow-x-auto rounded-md bg-[#E9EDF2] p-3"><PaperView d={d} /></div><p className="text-[11px] text-muted">Preview approximates the exported layout; page breaks are decided at export. Edits you make autosave and appear here immediately.</p></>}
+      {!ws.questions.length ? <Empty icon={<FileText className="h-8 w-8" />} title="Nothing to preview yet" text="The live A4 preview appears here as soon as questions exist." /> : <><div className="overflow-x-auto rounded-lg bg-[#EDEBE9] p-4"><PaperView d={d} /></div><p className="text-[11px] text-muted">Preview approximates the exported layout; page breaks are decided at export. Edits you make autosave and appear here immediately.</p></>}
     </div>);
 }

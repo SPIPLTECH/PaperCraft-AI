@@ -3,7 +3,7 @@ import { ai } from "./index";
 import { SYSTEM_TEACHER, questionPrompt, answerPrompt, type SlotP } from "./prompts";
 import { retrieve, type Hit } from "@/services/document/retrieve";
 import { BLOOMS, qtype, type Lang } from "@/lib/constants";
-import type { Slot } from "@/lib/planner";
+import type { Slot } from "@/lib/planner"; import { fitMarking } from "@/lib/paper";
 
 export interface Draft { rowId: string; type: string; text: string; options: string[]; pairs: { left: string; right: string }[]; answer: string; altAnswers: string[]; explanation: string; marking: { step: string; marks: number }[]; marks: number; difficulty: string; bloom: string; chapter: string; topic: string; sourceRef: { document: string; page?: number } | null }
 export interface GenCtx { userId: string; standard: string; subject: string; board: string; language: Lang; source: { _id: string; title: string; hasText: boolean } | null; topicsByChapter: Record<string, string[]>; outcomesByChapter?: Record<string, string[]>; competency?: boolean }
@@ -26,9 +26,7 @@ function normalize(slot: Slot, g: G, hits: Map<number, Hit>, ctx: GenCtx): Draft
   const pairs = (g.pairs ?? []).filter(p => p.left && p.right);
   if (slot.type === "MATCH" && pairs.length < 3) throw new Error("pairs missing");
   if (!answer && slot.type !== "MATCH") throw new Error("answer missing");
-  let marking = (g.marking ?? []).filter(m => m.marks > 0);
-  if (t.objective || slot.marks < 2) marking = [];
-  else if (marking.length) { const sum = marking.reduce((s, m) => s + m.marks, 0); if (Math.abs(sum - slot.marks) > 1e-6) { const last = marking[marking.length - 1]; const adj = last.marks + (slot.marks - sum); marking = adj > 0 ? [...marking.slice(0, -1), { ...last, marks: adj }] : []; } }
+  const marking = t.objective || slot.marks < 2 ? [] : fitMarking(g.marking ?? [], slot.marks, answer);
   const hit = g.sourceChunk != null ? hits.get(g.sourceChunk) : undefined;
   return {
     rowId: slot.rowId, type: slot.type, text: g.question.trim(), options: t.options ? options : [], pairs: slot.type === "MATCH" ? pairs : [], answer, altAnswers: g.altAnswers ?? [], explanation: g.explanation ?? "",
@@ -68,7 +66,6 @@ export async function generateAnswer(ctx: GenCtx, q: { type: string; text: strin
   const o = await ai(ctx.userId, "answer_generation", { system: SYSTEM_TEACHER(ctx.board), prompt: answerPrompt({ ...q, language: ctx.language, subject: ctx.subject, standard: ctx.standard }, context), schema: AnsOut });
   let answer = o.answer.trim();
   if (q.options.length) { const hit = q.options.find(x => x.toLowerCase() === answer.toLowerCase()); if (!hit) throw new Error("AI answer did not match an option"); answer = hit; }
-  let marking = (o.marking ?? []).filter(m => m.marks > 0); const sum = marking.reduce((s, m) => s + m.marks, 0);
-  if (q.marks < 2 || qtype(q.type).objective || Math.abs(sum - q.marks) > 1e-6) marking = q.marks >= 2 && !qtype(q.type).objective ? [] : [];
+  const marking = q.marks < 2 || qtype(q.type).objective ? [] : fitMarking(o.marking ?? [], q.marks, answer);
   return { answer, altAnswers: o.altAnswers ?? [], explanation: o.explanation ?? "", marking };
 }
