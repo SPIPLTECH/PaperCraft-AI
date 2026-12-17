@@ -59,16 +59,17 @@ export async function generateDrafts(ctx: GenCtx, slots: Slot[], o: { avoid?: st
   const avoid = [...(o.avoid ?? [])];
   // Long answers need more output, so batch fewer of them per request to avoid truncated JSON.
   const size = (i: number) => (slots[i].marks >= 4 ? 3 : slots[i].marks >= 2 ? 5 : 8);
-  const ATTEMPTS = 4;
+  const ATTEMPTS = 4; let shrink = 1;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const missing = slots.map((_, i) => i).filter(i => !drafts[i]); if (!missing.length) break;
-    const shrink = attempt >= 2 ? 2 : 1; // later attempts ask for fewer questions at a time
+    if (attempt >= 2) shrink = Math.max(shrink, 2); // later attempts ask for fewer questions at a time
     for (let start = 0; start < missing.length;) {
       const n = Math.max(1, Math.floor(size(missing[start]) / shrink)); const todo = missing.slice(start, start + n); start += n;
+      const perChapter = Math.max(1, Math.min(3, Math.floor(6 / new Set(todo.map(i => slots[i].chapter)).size))); // keep the prompt inside the per-minute token limit
       const hits = new Map<number, Hit>(); const context: { id: number; chapter: string; text: string }[] = []; let cid = 1;
       if (ctx.source?.hasText) for (const ch of [...new Set(todo.map(i => slots[i].chapter))]) {
-        const found = await retrieve(ctx.source._id, [ch, ...(ctx.topicsByChapter[ch] ?? [])].join(" "), 3).catch(() => []);
-        for (const h of found) { hits.set(cid, h); context.push({ id: cid, chapter: ch, text: h.text.slice(0, 900) }); cid++; }
+        const found = await retrieve(ctx.source._id, [ch, ...(ctx.topicsByChapter[ch] ?? [])].join(" "), perChapter).catch(() => []);
+        for (const h of found) { hits.set(cid, h); context.push({ id: cid, chapter: ch, text: h.text.slice(0, 700) }); cid++; }
       }
       const sp: SlotP[] = todo.map((i, k) => ({ n: k + 1, type: slots[i].type, marks: slots[i].marks, chapter: slots[i].chapter, difficulty: slots[i].difficulty, topics: ctx.topicsByChapter[slots[i].chapter] ?? [], bloom: slots[i].bloom, outcomes: ctx.outcomesByChapter?.[slots[i].chapter] }));
       try {
@@ -78,7 +79,10 @@ export async function generateDrafts(ctx: GenCtx, slots: Slot[], o: { avoid?: st
         const bySlot = new Map<number, G>(); items.forEach(g => { if (g.slot >= 1 && g.slot <= todo.length && !bySlot.has(g.slot)) bySlot.set(g.slot, g); });
         if (bySlot.size < items.length && items.length === todo.length) items.forEach((g, k) => bySlot.set(k + 1, g));
         for (const [n2, g] of bySlot) { const i = todo[n2 - 1]; if (i === undefined || drafts[i]) continue; try { drafts[i] = normalize(slots[i], g, hits, ctx); avoid.push(drafts[i]!.text.slice(0, 120)); } catch (e) { errors.push(`${slots[i].type} question: ${(e as Error).message}`); } }
-      } catch (e) { errors.push((e as Error).message); if (/not configured|Groq error 4(?!29)/.test((e as Error).message)) throw e; }
+      } catch (e: any) {
+        errors.push(e.message); if (/not configured|(?:Groq|AI) error 40[013]/.test(e.message)) throw e;
+        if (e.tooLarge || e.truncated) shrink = Math.min(8, shrink * 2); // request or reply too big: ask for fewer questions per call
+      }
     }
   }
   return { drafts, errors };

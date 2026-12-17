@@ -18,7 +18,11 @@ Production: `npm run build && npm start` (Node 18.18+). On Vercel set the same e
 |---|---|---|
 | `MONGODB_URI` | yes | MongoDB Atlas connection string (allow your server IP in Atlas Network Access) |
 | `AUTH_SECRET` | yes | Signs the httpOnly session cookie (16+ chars; `openssl rand -base64 32`) |
-| `GROQ_API_KEY` | yes for AI | Server-side only, never sent to the browser |
+| `GEMINI_API_KEY` | yes for AI | Server-side only, never sent to the browser. Gemini Interactions API |
+| `GEMINI_MODEL` | no | Default `gemini-4-hydrogen` |
+| `GEMINI_FALLBACK_MODEL` | no | Used while the main model is overloaded. Default `gemini-3-flash-preview` |
+| `AI_PROVIDER` | no | `gemini` (default) or `groq` to use the Groq client below |
+| `GROQ_API_KEY` | only with `AI_PROVIDER=groq` | Server-side only |
 | `GROQ_MODEL` | no | Default `openai/gpt-oss-120b` |
 | `GROQ_BASE_URL` | no | Default `https://api.groq.com/openai/v1` (calls `/responses`) |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | no | If empty, files go to `./uploads` and are served through an authenticated route |
@@ -37,7 +41,7 @@ app/(auth) (app) api/   pages + REST route handlers
 components/             UI primitives, shell, exam workspace panels
 lib/                    blueprint.ts (marks engine), planner.ts, validate.ts, paper.ts, timing.ts  (pure; shared by client and server)
 models/index.ts         Mongoose models
-services/ai             groq.ts (Responses API client), prompts.ts, question/syllabus/quality services
+services/ai             gemini.ts (Interactions API client), groq.ts (optional), prompts.ts, question/syllabus/quality services
 services/document       extraction (pdf/docx/txt/OCR), chunking, retrieval, storage
 services/export         pdf.ts (pdfkit; Devanagari + scientific-symbol fonts), docx.ts
 services/question       generation context and bank helpers
@@ -80,7 +84,7 @@ Not built: automatic diagram generation, shared departmental bank, student analy
 
 ## 8. Deployment notes
 1. Create a MongoDB Atlas cluster, allow your server's IP, put the URI in `MONGODB_URI`.
-2. Set `AUTH_SECRET`, `GROQ_API_KEY`, and optionally Cloudinary, SMTP and `ADMIN_EMAIL`.
+2. Set `AUTH_SECRET`, `GEMINI_API_KEY`, and optionally Cloudinary, SMTP and `ADMIN_EMAIL`.
 3. `npm ci && npm run build && npm start` behind HTTPS (cookies are `secure` in production). Use a Node host that allows long requests (generation uses up to 300 s) and persistent disk if Cloudinary is not configured.
 4. Rate limiting is in-memory per instance; use a shared store (Redis) if you run several instances.
 5. Admin: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`, restart, and log in at `/login`. To change the admin password, edit `.env` and restart.

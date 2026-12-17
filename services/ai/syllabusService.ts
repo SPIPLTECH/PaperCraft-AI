@@ -11,10 +11,12 @@ const Chapter = z.object({ name: txt.optional(), title: txt.optional(), chapter:
 const Out = z.object({ chapters: z.array(z.unknown()).optional(), units: z.array(z.unknown()).optional(), lessons: z.array(z.unknown()).optional() }).passthrough();
 
 /** Builds a bounded text sample: document start plus heading-like lines from the whole document. */
-export function sampleForExtraction(full: string, cap = 24000): string {
+// ~10k characters ≈ 3k tokens: with the reply this stays inside an 8k tokens-per-minute Groq plan.
+export function sampleForExtraction(full: string, cap = 10000): string {
   if (full.length <= cap) return full;
-  const head = full.slice(0, 7000);
-  const lines = full.slice(7000).split(/(?<=[.:])\s+|\n/).filter(l => l.length < 90 && /^(chapter|unit|lesson|अध्याय|प्रकरण|पाठ|\d{1,2}[.)]\s+\p{Lu})/iu.test(l.trim()));
+  const headLen = Math.round(cap * 0.45); const head = full.slice(0, headLen);
+  // Heading-like lines: "Chapter 3 …", "Unit II …", "4. Light", and table-of-contents lines such as "5 Apache Spark 19".
+  const lines = full.slice(headLen).split(/(?<=[.:])\s+|\n/).filter(l => l.length < 90 && /^(chapter|unit|lesson|अध्याय|प्रकरण|पाठ|\d{1,2}[.)]?\s+\p{Lu})/iu.test(l.trim()));
   return (head + "\n...\n" + lines.join("\n")).slice(0, cap);
 }
 
@@ -42,14 +44,15 @@ export function clean(raw: unknown[]): ChapterT[] {
  * and finally falls back to chapter headings found in the text, so a readable document rarely ends with zero chapters.
  */
 export async function extractChapters(userId: string, text: string, board: string, kind: string): Promise<ChapterT[]> {
-  const samples = [sampleForExtraction(text), text.slice(0, 20000)].filter((s, i, a) => s.trim().length > 0 && a.indexOf(s) === i);
+  // Progressively smaller samples: a "too large" or cut-off reply moves on to the next one instead of failing.
+  const samples = [sampleForExtraction(text, 10000), text.slice(0, 8000), sampleForExtraction(text, 5000)].filter((s, i, a) => s.trim().length > 0 && a.indexOf(s) === i);
   let lastErr: Error | null = null;
   for (const sample of samples) {
     try {
-      const out = await ai(userId, "chapter_extraction", { system: SYSTEM_TEACHER(board), prompt: syllabusPrompt(sample, kind), schema: Out, timeoutMs: 75_000, retries: 1 });
+      const out = await ai(userId, "chapter_extraction", { system: SYSTEM_TEACHER(board), prompt: syllabusPrompt(sample, kind), schema: Out, timeoutMs: 75_000, retries: 1, effort: "low", maxOutputTokens: 3500 });
       const chapters = clean((out.chapters ?? out.units ?? out.lessons ?? []) as unknown[]);
       if (chapters.length) return chapters;
-    } catch (e) { lastErr = e as Error; if (/not configured|Groq error 4(?!29)/.test(lastErr.message)) throw lastErr; }
+    } catch (e) { lastErr = e as Error; if (/not configured|(?:Groq|AI) error 40[013]/.test(lastErr.message)) throw lastErr; }
   }
   const found = headingChapters(text); if (found.length) return found;
   if (lastErr) throw lastErr;
