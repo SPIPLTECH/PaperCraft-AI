@@ -46,18 +46,45 @@ export function despace(text: string): string {
 }
 export const looksGarbled = (text: string) => letterSpacedRatio(text) >= 0.35;
 
+/** Text of every page with the current pdf.js (v3), which rebuilds damaged cross-reference tables ("bad XRef entry"). */
+async function pdfPagesModern(buf: Buffer): Promise<Page[]> {
+  const pdfjs: any = await import("pdfjs-dist/legacy/build/pdf.js");
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), disableFontFace: true, isEvalSupported: false, useSystemFonts: false, stopAtErrors: false, verbosity: 0 }).promise;
+  const pages: Page[] = [];
+  try {
+    for (let i = 1; i <= doc.numPages; i++) {
+      // One unreadable page should not lose the whole document.
+      try { const pg = await doc.getPage(i); const tc = await pg.getTextContent(); pages.push({ page: i, text: joinTextItems(tc.items) }); pg.cleanup(); }
+      catch { pages.push({ page: i, text: "" }); }
+    }
+  } finally { await doc.destroy(); }
+  return pages;
+}
+/** Older bundled pdf.js inside pdf-parse; only used if the modern reader fails. */
+async function pdfPagesLegacy(buf: Buffer): Promise<Page[]> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const pdf = require("pdf-parse/lib/pdf-parse.js"); const pages: Page[] = [];
+  await pdf(buf, { pagerender: async (pd: any) => { const tc = await pd.getTextContent(); const t = joinTextItems(tc.items); pages.push({ page: pages.length + 1, text: t }); return t; } });
+  return pages;
+}
+const DAMAGED = "This PDF could not be read because the file is damaged or saved in an unusual way. Open it and save it again as PDF (File → Print → Save as PDF / Microsoft Print to PDF), then upload the new file.";
+
 export async function extractText(buf: Buffer, kind: FileKind, lang: string): Promise<{ pages: Page[]; pageCount?: number }> {
   if (kind === "pdf") {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const pdf = require("pdf-parse/lib/pdf-parse.js"); const pages: Page[] = [];
-    await pdf(buf, { pagerender: async (pd: any) => { const tc = await pd.getTextContent(); const t = joinTextItems(tc.items); pages.push({ page: pages.length + 1, text: t }); return t; } });
+    let pages: Page[] = []; let firstErr: unknown = null;
+    try { pages = await pdfPagesModern(buf); } catch (e) { firstErr = e; }
+    if (!pages.length) { try { pages = await pdfPagesLegacy(buf); } catch (e) { console.error("[pdf] could not read:", (firstErr as Error)?.message, "/", (e as Error).message); throw new Error(DAMAGED); } }
     const chars = pages.reduce((s, p) => s + p.text.length, 0);
     if (!pages.length || chars < 40 * pages.length) {
       // Scanned PDF: rasterize pages and OCR them (first 25 pages).
-      const { rasterizePdf } = await import("./rasterize"); const imgs = await rasterizePdf(buf, 25);
-      const texts = await ocr(imgs, lang); const ocrPages = texts.map((t, i) => ({ page: i + 1, text: t })).filter(p => p.text.trim().length > 20);
-      if (!ocrPages.length) throw new Error("No readable text found in this scanned PDF. Try a clearer scan or upload page images.");
-      return { pages: ocrPages, pageCount: pages.length || imgs.length };
+      // Little text can also mean a short document, so whatever text layer exists is kept if OCR finds nothing better.
+      const textPages = pages.filter(p => p.text.trim().length > 0);
+      let ocrPages: Page[] = []; let imgCount = 0;
+      try { const { rasterizePdf } = await import("./rasterize"); const imgs = await rasterizePdf(buf, 25); imgCount = imgs.length; ocrPages = (await ocr(imgs, lang)).map((t, i) => ({ page: i + 1, text: t })).filter(p => p.text.trim().length > 20); }
+      catch (e) { console.error("[pdf] OCR failed:", (e as Error).message); }
+      const best = ocrPages.reduce((n, p) => n + p.text.length, 0) > chars ? ocrPages : textPages;
+      if (!best.length) throw new Error(pages.length ? "No readable text found in this scanned PDF. Try a clearer scan or upload page images." : DAMAGED);
+      return { pages: best, pageCount: pages.length || imgCount };
     }
     return { pages, pageCount: pages.length };
   }
