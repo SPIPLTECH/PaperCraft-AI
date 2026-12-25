@@ -21,8 +21,8 @@ Production: `npm run build && npm start` (Node 18.18+). On Vercel set the same e
 | `GEMINI_API_KEY` | yes for AI | Server-side only, never sent to the browser. Gemini Interactions API |
 | `GEMINI_MODEL` | no | Default `gemini-4-hydrogen` |
 | `GEMINI_FALLBACK_MODEL` | no | Used while the main model is overloaded. Default `gemini-3-flash-preview` |
-| `AI_PROVIDER` | no | `gemini` (default) or `groq` to use the Groq client below |
-| `GROQ_API_KEY` | only with `AI_PROVIDER=groq` | Server-side only |
+| `AI_PROVIDER` | no | Which provider is tried first: `gemini` (default) or `groq`. If it fails, the other one is used automatically |
+| `GROQ_API_KEY` | recommended | Server-side only. Backup provider when Gemini fails |
 | `GROQ_MODEL` | no | Default `openai/gpt-oss-120b` |
 | `GROQ_BASE_URL` | no | Default `https://api.groq.com/openai/v1` (calls `/responses`) |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | no | If empty, files go to `./uploads` and are served through an authenticated route |

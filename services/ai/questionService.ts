@@ -51,40 +51,57 @@ function normalize(slot: Slot, g: G, hits: Map<number, Hit>, ctx: GenCtx): Draft
 }
 
 /**
- * Generates one draft per slot (null only where every attempt failed). Source passages are retrieved per chapter;
- * page references come only from retrieved passages the model cites. Missing slots are retried in progressively smaller batches.
+ * Generates one draft per slot (null only where every attempt failed or time ran out). Source passages are retrieved per chapter;
+ * page references come only from retrieved passages the model cites. Batches run a few at a time; missing slots are retried in smaller batches.
  */
-export async function generateDrafts(ctx: GenCtx, slots: Slot[], o: { avoid?: string[]; instruction?: string } = {}): Promise<{ drafts: (Draft | null)[]; errors: string[] }> {
+export async function generateDrafts(ctx: GenCtx, slots: Slot[], o: { avoid?: string[]; instruction?: string; deadline?: number } = {}): Promise<{ drafts: (Draft | null)[]; errors: string[] }> {
   const drafts: (Draft | null)[] = new Array(slots.length).fill(null); const errors: string[] = [];
   const avoid = [...(o.avoid ?? [])];
+  // Stop starting new batches near the route's time limit, so finished questions are still saved.
+  const deadline = o.deadline ?? Date.now() + 240_000; let timedOut = false;
   // Long answers need more output, so batch fewer of them per request to avoid truncated JSON.
   const size = (i: number) => (slots[i].marks >= 4 ? 3 : slots[i].marks >= 2 ? 5 : 8);
-  const ATTEMPTS = 4; let shrink = 1;
-  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+  const CONCURRENCY = Math.max(1, Number(process.env.AI_CONCURRENCY ?? 3));
+  const ATTEMPTS = 4; let shrink = 1; let fatal: Error | null = null;
+
+  const runBatch = async (todo: number[]) => {
+    const perChapter = Math.max(1, Math.min(3, Math.floor(6 / new Set(todo.map(i => slots[i].chapter)).size))); // keep the prompt small
+    const hits = new Map<number, Hit>(); const context: { id: number; chapter: string; text: string }[] = []; let cid = 1;
+    if (ctx.source?.hasText) for (const ch of [...new Set(todo.map(i => slots[i].chapter))]) {
+      const found = await retrieve(ctx.source._id, [ch, ...(ctx.topicsByChapter[ch] ?? [])].join(" "), perChapter).catch(() => []);
+      for (const h of found) { hits.set(cid, h); context.push({ id: cid, chapter: ch, text: h.text.slice(0, 700) }); cid++; }
+    }
+    const sp: SlotP[] = todo.map((i, k) => ({ n: k + 1, type: slots[i].type, marks: slots[i].marks, chapter: slots[i].chapter, difficulty: slots[i].difficulty, topics: ctx.topicsByChapter[slots[i].chapter] ?? [], bloom: slots[i].bloom, outcomes: ctx.outcomesByChapter?.[slots[i].chapter] }));
+    try {
+      const out = await ai(ctx.userId, "question_generation", { system: SYSTEM_TEACHER(ctx.board), prompt: questionPrompt({ standard: ctx.standard, subject: ctx.subject, language: ctx.language, slots: sp, context, avoid: avoid.slice(-40), instruction: o.instruction, competency: ctx.competency }), schema: GenOut });
+      const items = out.questions.map(x => GenQ.safeParse(x)).filter(r => r.success).map(r => r.data as G);
+      // Fall back to position when the model numbers slots wrongly.
+      const bySlot = new Map<number, G>(); items.forEach(g => { if (g.slot >= 1 && g.slot <= todo.length && !bySlot.has(g.slot)) bySlot.set(g.slot, g); });
+      if (bySlot.size < items.length && items.length === todo.length) items.forEach((g, k) => bySlot.set(k + 1, g));
+      for (const [n2, g] of bySlot) { const i = todo[n2 - 1]; if (i === undefined || drafts[i]) continue; try { drafts[i] = normalize(slots[i], g, hits, ctx); avoid.push(drafts[i]!.text.slice(0, 120)); } catch (e) { errors.push(`${slots[i].type} question: ${(e as Error).message}`); } }
+    } catch (e: any) {
+      errors.push(e.message); if (e.fatal || /not configured|(?:Groq|AI) error 40[013]/.test(e.message)) fatal = e;
+      if (e.tooLarge || e.truncated) shrink = Math.min(8, shrink * 2); // request or reply too big: ask for fewer questions per call
+    }
+  };
+
+  for (let attempt = 0; attempt < ATTEMPTS && !fatal; attempt++) {
     const missing = slots.map((_, i) => i).filter(i => !drafts[i]); if (!missing.length) break;
     if (attempt >= 2) shrink = Math.max(shrink, 2); // later attempts ask for fewer questions at a time
-    for (let start = 0; start < missing.length;) {
-      const n = Math.max(1, Math.floor(size(missing[start]) / shrink)); const todo = missing.slice(start, start + n); start += n;
-      const perChapter = Math.max(1, Math.min(3, Math.floor(6 / new Set(todo.map(i => slots[i].chapter)).size))); // keep the prompt inside the per-minute token limit
-      const hits = new Map<number, Hit>(); const context: { id: number; chapter: string; text: string }[] = []; let cid = 1;
-      if (ctx.source?.hasText) for (const ch of [...new Set(todo.map(i => slots[i].chapter))]) {
-        const found = await retrieve(ctx.source._id, [ch, ...(ctx.topicsByChapter[ch] ?? [])].join(" "), perChapter).catch(() => []);
-        for (const h of found) { hits.set(cid, h); context.push({ id: cid, chapter: ch, text: h.text.slice(0, 700) }); cid++; }
+    const batches: number[][] = [];
+    for (let start = 0; start < missing.length;) { const n = Math.max(1, Math.floor(size(missing[start]) / shrink)); batches.push(missing.slice(start, start + n)); start += n; }
+    let next = 0;
+    const worker = async () => {
+      while (next < batches.length && !fatal) {
+        if (Date.now() > deadline) { timedOut = true; return; }
+        await runBatch(batches[next++]);
       }
-      const sp: SlotP[] = todo.map((i, k) => ({ n: k + 1, type: slots[i].type, marks: slots[i].marks, chapter: slots[i].chapter, difficulty: slots[i].difficulty, topics: ctx.topicsByChapter[slots[i].chapter] ?? [], bloom: slots[i].bloom, outcomes: ctx.outcomesByChapter?.[slots[i].chapter] }));
-      try {
-        const out = await ai(ctx.userId, "question_generation", { system: SYSTEM_TEACHER(ctx.board), prompt: questionPrompt({ standard: ctx.standard, subject: ctx.subject, language: ctx.language, slots: sp, context, avoid: avoid.slice(-40), instruction: o.instruction, competency: ctx.competency }), schema: GenOut });
-        const items = out.questions.map(x => GenQ.safeParse(x)).filter(r => r.success).map(r => r.data as G);
-        // Fall back to position when the model numbers slots wrongly.
-        const bySlot = new Map<number, G>(); items.forEach(g => { if (g.slot >= 1 && g.slot <= todo.length && !bySlot.has(g.slot)) bySlot.set(g.slot, g); });
-        if (bySlot.size < items.length && items.length === todo.length) items.forEach((g, k) => bySlot.set(k + 1, g));
-        for (const [n2, g] of bySlot) { const i = todo[n2 - 1]; if (i === undefined || drafts[i]) continue; try { drafts[i] = normalize(slots[i], g, hits, ctx); avoid.push(drafts[i]!.text.slice(0, 120)); } catch (e) { errors.push(`${slots[i].type} question: ${(e as Error).message}`); } }
-      } catch (e: any) {
-        errors.push(e.message); if (/not configured|(?:Groq|AI) error 40[013]/.test(e.message)) throw e;
-        if (e.tooLarge || e.truncated) shrink = Math.min(8, shrink * 2); // request or reply too big: ask for fewer questions per call
-      }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, batches.length) }, worker));
+    if (timedOut) break;
   }
+  if (fatal && !drafts.some(Boolean)) throw fatal;
+  if (timedOut && drafts.some(d => !d)) errors.push("Time limit reached before every question was written. Run Generate again to fill the rest.");
   return { drafts, errors };
 }
 

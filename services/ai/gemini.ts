@@ -4,6 +4,8 @@ import type { GroqOpts } from "./groq";
  * When the main model is overloaded or rate-limited it retries, then falls back to GEMINI_FALLBACK_MODEL.
  */
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+// When the main model reports it is overloaded, skip it for a few minutes instead of waiting on it for every call.
+const busyUntil = new Map<string, number>();
 const BUSY = /service_unavailable|unavailable|resource_exhausted|rate_limit|overloaded|high demand/i;
 
 export async function geminiJSON<T>(o: GroqOpts<T>): Promise<T> {
@@ -12,7 +14,8 @@ export async function geminiJSON<T>(o: GroqOpts<T>): Promise<T> {
   const base = process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta";
   const primary = process.env.GEMINI_MODEL ?? "gemini-4-hydrogen";
   const fallback = process.env.GEMINI_FALLBACK_MODEL ?? "gemini-3-flash-preview";
-  const models = [...new Set([primary, fallback].filter(Boolean))];
+  const all = [...new Set([primary, fallback].filter(Boolean))];
+  const models = all.filter((m, i) => i === all.length - 1 || (busyUntil.get(m) ?? 0) < Date.now());
   let last: any;
   for (const model of models) {
     const tries = (o.retries ?? 2) + 1;
@@ -41,7 +44,7 @@ export async function geminiJSON<T>(o: GroqOpts<T>): Promise<T> {
         if (e?.fatal) throw Object.assign(new Error(`AI request failed: ${e.message}`), { fatal: true });
         if (e?.nextModel) break;
         // A busy primary model gets one quick retry, then we move to the fallback rather than waiting minutes.
-        if (e?.busy && model !== models[models.length - 1] && attempt >= 1) break;
+        if (e?.busy && model !== models[models.length - 1]) { busyUntil.set(model, Date.now() + 5 * 60_000); break; }
         await sleep((e?.busy ? 3000 : 1500) * 2 ** attempt);
       } finally { clearTimeout(timer); }
     }

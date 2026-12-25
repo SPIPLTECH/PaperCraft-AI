@@ -4,6 +4,7 @@ import { consumePaper, quotaStatus } from "@/lib/quota"; import { saveToBank } f
 export const maxDuration = 300;
 const B = z.object({ rowIds: z.array(z.string()).optional(), regenerate: z.boolean().default(false), bankPercent: z.number().min(0).max(100).default(0), avoidRecent: z.boolean().default(false) });
 export const POST = route(async (req, { params, userId }) => {
+  const started = Date.now();
   const e: any = await owned(Examination, params.id, userId); const b = B.parse(await req.json().catch(() => ({})));
   const rows = e.rows.map((r: any) => ({ id: r.id, type: r.type, label: r.label, count: r.count, attempt: r.attempt, marksEach: r.marksEach, orAlternatives: r.orAlternatives }));
   const bp = checkBlueprint(rows, e.maxMarks, e.passingMarks); if (!bp.valid) throw new ApiError(400, `Fix the blueprint first: ${bp.errors[0]}`);
@@ -20,7 +21,7 @@ export const POST = route(async (req, { params, userId }) => {
   const existing: any[] = await Question.find({ exam: e._id, setLabel: "A" }).lean(); const avoid = existing.map(q => q.text.slice(0, 120));
   let recentIds: any[] = [];
   if (b.avoidRecent) recentIds = (await Examination.find({ owner: userId, standard: e.standard, subject: e.subject, _id: { $ne: e._id }, status: "final" }).sort({ createdAt: -1 }).limit(3).select("_id").lean()).map((x: any) => x._id);
-  let fromBank = 0, generated = 0, failed = 0; const errors: string[] = []; const fresh: any[] = [];
+  let fromBank = 0, generated = 0, failed = 0; const errors: string[] = []; const fresh: any[] = []; const pending: { rest: Slot[]; order: number }[] = [];
   for (const { r, i } of targetRows) {
     const kept = existing.filter(q => q.rowId === r.id && (!b.regenerate || q.locked));
     let slots: Slot[] = [...plan[i]];
@@ -40,9 +41,17 @@ export const POST = route(async (req, { params, userId }) => {
         await Question.create({ owner: userId, exam: e._id, setLabel: "A", rowId: r.id, order: order++, type: pick.type, text: pick.text, options: pick.options, pairs: pick.pairs, answer: pick.answer, altAnswers: pick.altAnswers, explanation: pick.explanation, marking: pick.marking, marks: s.marks, difficulty: pick.difficulty ?? s.difficulty, bloom: s.bloom ?? pick.bloom ?? "Remember", chapter: s.chapter, topic: pick.topic ?? "", sourceRef: pick.source ? { document: pick.source } : undefined, fromBank: true, bankId: pick._id });
       }
     } else rest.push(...slots);
-    if (!rest.length) continue;
-    const { drafts, errors: errs } = await generateDrafts(ctx, rest, { avoid }); errors.push(...errs);
-    for (const d of drafts) { if (!d) { failed++; continue; } fresh.push(await Question.create({ ...d, owner: userId, exam: e._id, setLabel: "A", order: order++ })); avoid.push(d.text.slice(0, 120)); generated++; }
+    if (rest.length) pending.push({ rest, order });
+  }
+  // Every section is generated in one pass so batches can run in parallel; stop early enough to save what finished.
+  const all = pending.flatMap(p => p.rest);
+  if (all.length) {
+    const { drafts, errors: errs } = await generateDrafts(ctx, all, { avoid, deadline: started + 250_000 }); errors.push(...errs);
+    let k = 0;
+    for (const p of pending) {
+      let order = p.order;
+      for (let j = 0; j < p.rest.length; j++) { const d = drafts[k++]; if (!d) { failed++; continue; } fresh.push(await Question.create({ ...d, owner: userId, exam: e._id, setLabel: "A", order: order++ })); generated++; }
+    }
   }
   if (!generated && !fromBank) await refund();
   if (fresh.length) { const school: any = await School.findById(e.school).select("board").lean(); await saveToBank(userId, e, fresh, { recordUsage: false, board: school?.board }).catch(x => console.error("[bank]", x)); }
