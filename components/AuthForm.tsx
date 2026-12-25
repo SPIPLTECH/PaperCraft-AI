@@ -3,9 +3,10 @@ import Link from "next/link"; import { useRouter, useSearchParams } from "next/n
 import { api, cx } from "@/lib/client"; import { Button, Field, Input, Textarea } from "./ui";
 const blankSchool = { name: "", address: "", principalName: "", principalDesignation: "Principal", contactNo: "", email: "" };
 function Form({ mode }: { mode: "login" | "register" }) {
-  const r = useRouter(); const next = useSearchParams().get("next") || "/dashboard"; const [f, setF] = useState({ name: "", email: "", password: "" }); const [sc, setSc] = useState(blankSchool); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const r = useRouter(); const next = useSearchParams().get("next") || "/dashboard"; const [f, setF] = useState({ name: "", email: "", password: "" }); const [sc, setSc] = useState(blankSchool); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [confirm, setConfirm] = useState("");
   const reg = mode === "register"; const ss = (k: keyof typeof blankSchool, v: string) => setSc(p => ({ ...p, [k]: v }));
-  const submit = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(""); try { await api(`/api/auth/${mode}`, { body: reg ? { ...f, school: sc } : f }); r.push(reg ? "/exams/new" : next.startsWith("/") ? next : "/dashboard"); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); } };
+  const mismatch = reg && confirm.length > 0 && confirm !== f.password;
+  const submit = async (e: React.FormEvent) => { e.preventDefault(); if (reg && confirm !== f.password) { setErr("Password and Confirm password do not match."); return; } setBusy(true); setErr(""); try { await api(`/api/auth/${mode}`, { body: reg ? { ...f, school: sc } : f }); r.push(reg ? "/exams/new" : next.startsWith("/") ? next : "/dashboard"); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); } };
   const head = "flex items-center gap-2 text-sm font-semibold text-brand after:h-px after:flex-1 after:bg-line";
   return (
     <div className="auth-bg flex min-h-screen flex-col items-center justify-center px-4 py-10"><div className={cx("w-full animate-pop-in", reg ? "max-w-2xl" : "max-w-[440px]")}>
@@ -25,10 +26,10 @@ function Form({ mode }: { mode: "login" | "register" }) {
           <h2 className={cx(head, "pt-2")}>Your login</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Your full name (teacher)" className="sm:col-span-2"><Input required minLength={2} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} autoComplete="name" /></Field>
-            <Field label="Your email (used to log in)"><Input type="email" required value={f.email} onChange={e => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
+            <Field label="Your email (used to log in)" className="sm:col-span-2"><Input type="email" required value={f.email} onChange={e => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
             <Field label="Password" hint="At least 8 characters"><Input type="password" required minLength={8} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} autoComplete="new-password" /></Field>
+            <Field label="Confirm password" error={mismatch ? "Passwords do not match" : undefined}><Input type="password" required minLength={8} value={confirm} onChange={e => setConfirm(e.target.value)} autoComplete="new-password" aria-invalid={mismatch || undefined} /></Field>
           </div>
-          <p className="rounded-md bg-brand-tint px-3 py-2 text-xs text-slate2">The school details appear on the header of every question paper. You can add a logo and change them later under School Profiles.</p>
         </> : <>
           <Field label="Email"><Input type="email" required value={f.email} onChange={e => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
           <Field label="Password"><Input type="password" required value={f.password} onChange={e => setF({ ...f, password: e.target.value })} autoComplete="current-password" /></Field>
@@ -40,7 +41,6 @@ function Form({ mode }: { mode: "login" | "register" }) {
           <Button variant="primary" type="submit" loading={busy} className="min-w-[108px]">{reg ? "Create account" : "Sign in"}</Button>
         </div>
       </form>
-      <p className="mt-6 text-center text-xs text-muted">Teacher decides. AI assists. System validates. Teacher approves.</p>
     </div></div>);
 }
 export default function AuthForm({ mode }: { mode: "login" | "register" }) { return <Suspense><Form mode={mode} /></Suspense>; }
