@@ -26,7 +26,8 @@ Production: `npm run build && npm start` (Node 18.18+). On Vercel set the same e
 | `GROQ_MODEL` | no | Default `openai/gpt-oss-120b` |
 | `GROQ_BASE_URL` | no | Default `https://api.groq.com/openai/v1` (calls `/responses`) |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | no | If empty, files go to `./uploads` and are served through an authenticated route |
-| `MAX_UPLOAD_MB` | no | Default 15 |
+| `MAX_UPLOAD_MB` | no | Default 15. Applies only to the server-side upload path (Retry, template samples); Academic Sources are read in the browser with no size limit |
+| `CLOUDINARY_MAX_MB` | no | Largest original file kept in Cloudinary (default 10, the free-plan limit). Bigger books are still read in full; only their text is stored |
 | `email_sender` `email_password` | yes for password reset | Gmail address and its Google App Password. Used to email the 6-digit reset code (OTP) |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | no | Use another mail server instead of Gmail. Without any email setting the code is shown on screen in development only |
 | `ADMIN_EMAIL` `ADMIN_PASSWORD` | no | Admin login credentials, read only from `.env`. Log in at `/login`; the admin account is created automatically. Admin sees all teachers' AI usage under Settings. That email cannot be registered as a teacher |

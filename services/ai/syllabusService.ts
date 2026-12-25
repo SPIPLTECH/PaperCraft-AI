@@ -16,7 +16,8 @@ export function sampleForExtraction(full: string, cap = 10000): string {
   if (full.length <= cap) return full;
   const headLen = Math.round(cap * 0.45); const head = full.slice(0, headLen);
   // Heading-like lines: "Chapter 3 …", "Unit II …", "4. Light", and table-of-contents lines such as "5 Apache Spark 19".
-  const lines = full.slice(headLen).split(/(?<=[.:])\s+|\n/).filter(l => l.length < 90 && /^(chapter|unit|lesson|अध्याय|प्रकरण|पाठ|\d{1,2}[.)]?\s+\p{Lu})/iu.test(l.trim()));
+  // Split on line breaks and sentence ends only, so "Chapter 2: Periodic Classification" keeps its title; repeated lines are kept once.
+  const lines = [...new Set(full.slice(headLen).split(/(?<=[.;])\s+|\n/).map(l => l.trim()).filter(l => l.length < 90 && /^(chapter|unit|lesson|अध्याय|प्रकरण|पाठ|\d{1,2}[.)]?\s+\p{Lu})/iu.test(l)))];
   return (head + "\n...\n" + lines.join("\n")).slice(0, cap);
 }
 
@@ -45,12 +46,16 @@ export function clean(raw: unknown[]): ChapterT[] {
  */
 export async function extractChapters(userId: string, text: string, board: string, kind: string): Promise<ChapterT[]> {
   // Progressively smaller samples: a "too large" or cut-off reply moves on to the next one instead of failing.
-  const samples = [sampleForExtraction(text, 10000), text.slice(0, 8000), sampleForExtraction(text, 5000)].filter((s, i, a) => s.trim().length > 0 && a.indexOf(s) === i);
+  // Gemini takes a large sample; the smaller ones suit the Groq fallback's per-minute token limit.
+  const samples = [sampleForExtraction(text, 40000), sampleForExtraction(text, 10000), text.slice(0, 8000), sampleForExtraction(text, 5000)].filter((s, i, a) => s.trim().length > 0 && a.indexOf(s) === i);
   let lastErr: Error | null = null;
   for (const sample of samples) {
     try {
       const out = await ai(userId, "chapter_extraction", { system: SYSTEM_TEACHER(board), prompt: syllabusPrompt(sample, kind), schema: Out, timeoutMs: 75_000, retries: 1, effort: "low", maxOutputTokens: 3500 });
       const chapters = clean((out.chapters ?? out.units ?? out.lessons ?? []) as unknown[]);
+      // Clear "Chapter N: …" headings in the text win when the AI clearly missed chapters (long books, partial samples).
+      const found = headingChapters(text);
+      if (found.length >= 3 && found.length >= chapters.length + 2) return found;
       if (chapters.length) return chapters;
     } catch (e) { lastErr = e as Error; if (/not configured|(?:Groq|AI) error 40[013]/.test(lastErr.message)) throw lastErr; }
   }
