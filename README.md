@@ -27,7 +27,8 @@ Production: `npm run build && npm start` (Node 18.18+). On Vercel set the same e
 | `GROQ_BASE_URL` | no | Default `https://api.groq.com/openai/v1` (calls `/responses`) |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | no | If empty, files go to `./uploads` and are served through an authenticated route |
 | `MAX_UPLOAD_MB` | no | Default 15 |
-| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | no | Email for password reset. Without SMTP the reset link is shown on screen in development only |
+| `email_sender` `email_password` | yes for password reset | Gmail address and its Google App Password. Used to email the 6-digit reset code (OTP) |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_SECURE` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | no | Use another mail server instead of Gmail. Without any email setting the code is shown on screen in development only |
 | `ADMIN_EMAIL` `ADMIN_PASSWORD` | no | Admin login credentials, read only from `.env`. Log in at `/login`; the admin account is created automatically. Admin sees all teachers' AI usage under Settings. That email cannot be registered as a teacher |
 | `DAILY_PAPER_LIMIT` | no | Paper-generation requests per teacher per day (default `5`). Each Generate / Regenerate / Generate-set click counts once; nothing is counted if no question was produced. Resets at midnight India time. Admin is not limited |
 | `NEXT_PUBLIC_APP_URL` | no | Public URL |
